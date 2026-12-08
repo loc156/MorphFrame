@@ -1,0 +1,111 @@
+# ===========================================================================
+# v1 语法样例 —— 目标是「每条语法规则至少出现一次」，用 --ast 验：
+#
+#   MorphFrame.exe scenes\v1\hello.mfscene --ast
+#
+# 注意：这份文件是 **v1 语法**，旧的 `--check` / 渲染路径还不认它（那套前端是 v0.2，
+# 见 mfscene-v1.md §16「旧语法整体作废」）。所以现在它只过 --ast。
+# ===========================================================================
+
+# ---- §4 global：属性只有 canvas / duration，空块也合法，位置任意 ----
+global {
+  .canvas = (1920, 1080)
+  .duration = 6
+}
+
+# ---- §10 分组：变换 + 逐元素 alpha；§5 的 N 级属性路径 ----
+group card {
+  .place.at = (960, 540)
+  .place.pivot = (0, 0)
+  # §6 帧表：@ 只收数字字面量，推导式要加括号；表尾分号必填
+  .place.rot = { @0 -6; @(1 + 7 * (1 - sqrt(0.3 / 2.2))) 0 easeOut; }
+  .stack.alpha = { @0 0; @0.6 1 easeInOut; }
+  .stack.layer = main
+
+  rect panel {
+    .place.size = (640, 360)
+    .radius = 24
+    .paint.color = fgDim
+    .paint.stroke = bg
+    .paint.width = 2
+    .stack.z = 0
+  }
+
+  # §8 字符串：转义只有 \" \\ \n；附录 B 的模板槽交给链接期
+  text title {
+    .place.at = (40, 40)
+    .type.font = body
+    .type.fontSize = 64
+    .type.lineHeight = 1.4
+    .type.anchor = (0, 0)
+    .text = "v1 语法样例：\"引号\" 与 \\ 反斜杠\n第二行"
+    .paint.color = fg
+    .stack.z = 1
+  }
+
+  text readout {
+    .place.at = (0, 300)
+    .type.font = mono
+    .type.fontSize = 32
+    .format = "t = {t:.2f} s，帧 {frame}"
+    .value.duration = 6
+    .paint.color = accent
+    .stack.z = 2
+  }
+
+  # §A4/A5 的线：两端各自一条轨道
+  line underline {
+    .place.from = (-24, 320)
+    .place.to = (664, 320)
+    .paint.color = accent
+    .paint.width = 3
+    .paint.cap = round
+    .paint.progress = { @0.3 0; @1.2 1 easeOut; }
+    .stack.z = 3
+  }
+}
+
+# ---- §6 不可插值的枚举轨道（off/on 是枚举，不是关键字）----
+rect banner {
+  .place.at = (0, 0)
+  .place.size = (1920, 8)
+  .paint.color = accent2
+  .stack.visible = { @0 off; @1 on; }
+  .stack.z = -1
+}
+
+# ---- §7 表达式：函数 / 取分量 / 惰性 if / 比较与逻辑 ----
+ellipse dot {
+  .place.at = (200 + 60 * cos(tau * frac(t / 6)), 900)
+  .place.size = (40, 40)
+  .paint.color = if(t < 2, accent, fgDim)
+  .stack.alpha = if((t % 6) > 4 and not (t < 1), 0.2, 1)
+}
+
+# §7.2 的两处「反直觉但正确」：
+#   · `^` 右结合：2 ^ 3 ^ 2 = 2 ^ (3 ^ 2) = 512，不是 (2^3)^2 = 64
+#   · postfix 取分量：核心没有绑定（§7 是闭函数），所以只能从字面量取
+rect probe {
+  .place.at = ((1200, 200).x, (1200, 200).y)
+  .place.size = (2 ^ 3 ^ 2, 12)
+  .paint.color = accent2
+}
+
+# ---- §9.3 点表：列表只出现在属性里（表达式里没有列表，§12）----
+path squiggle {
+  .place.at = (300, 640)
+  .points = [
+    (0, 0),
+    (80, -40),
+    (160, 0),
+    (240, 40),
+  ]
+  .closed = off
+  .smooth = on
+  .tension = 0.5
+  .paint.color = fgDim
+  .paint.stroke = fgDim
+  .paint.width = 4
+  .paint.dash = (6, 4)
+  .paint.dashOffset = { @0 0; @2 24; }
+}

@@ -1,0 +1,63 @@
+# ===========================================================================
+# 渐变**动画**样板（slice-gradient 是静态的，这条才会动）
+#
+#   MorphFrame.exe scenes\v1\slice-gradient-anim.mfscene --v1 --play
+#   MorphFrame.exe scenes\v1\slice-gradient-anim.mfscene --v1 --still 1.2 -o out\v1\ga-anim.png
+#
+# 三件事：linear 的 gradientTo 在扫（方向随时间转）、radial 的圆心在绕圈 + 半径在呼吸、
+# 载体自己也在动（旋转 / 位移）—— 渐变是挂在**局部坐标**上的，所以它会跟着载体一起动。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 3
+}
+
+group stage {
+  .place.at = (480, 270)
+
+  # 1) 扫光条：颜色方向在转（gradientTo 是向量，可以插值）
+  rect sweep {
+    .place.at = (-380, -210)
+    .place.pivot = (0, 0)
+    .place.size = (760, 90)
+    .radius = 14
+    .paint.color = accent
+    .paint.color2 = accent2
+    .paint.gradient = linear
+    .paint.gradientFrom = (0, 0)
+    .paint.gradientTo = { @0 (1, 0); @1.5 (0, 1); @3 (1, 0); }
+    .paint.stroke = bgAlt
+    .paint.width = 2
+    .stack.z = 1
+  }
+
+  # 2) 呼吸光班：圆心绕圈、半径呼吸；形状本身也在转，渐变跟着转
+  ellipse halo {
+    .place.at = (-120, 30)
+    .place.size = (260, 180)
+    .place.rot = { @0 -0.3; @1.5 0.3; @3 -0.3; }
+    .paint.color = accent2
+    .paint.color2 = bg
+    .paint.gradient = radial
+    .paint.gradientCenter = { @0 (0.3, 0.3); @1.5 (0.7, 0.7); @3 (0.3, 0.3); }
+    .paint.gradientRadius = { @0 0.35; @1.5 0.8; @3 0.35; }
+    .stack.z = 2
+  }
+
+  # 3) 走得动的渐变块：整个节点在位移，渐变是局部的所以跟着走
+  rect slider {
+    .place.at = { @0 (-300, 150); @3 (300, 150); }
+    .place.pivot = (90, 45)
+    .place.size = (180, 90)
+    .radius = 18
+    .paint.color = accent
+    .paint.color2 = bgAlt
+    .paint.gradient = radial
+    .paint.gradientCenter = (0.5, 0.5)
+    .paint.gradientRadius = 0.6
+    .paint.stroke = fgDim
+    .paint.width = 1
+    .stack.z = 1
+  }
+}

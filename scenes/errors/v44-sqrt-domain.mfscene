@@ -1,0 +1,2 @@
+# expect: sqrt 的参数不能是负数
+rect a { .place.size = (5, 5) .paint.color = fg .stack.alpha = sqrt(0 - 1) }

@@ -1,0 +1,2 @@
+# expect: arrow = triang
+line l { .paint.color = fg .paint.arrow = triangle }

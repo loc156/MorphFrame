@@ -1,0 +1,4 @@
+# expect: 属性 .paint.font
+rect a {
+  .paint.font-size = 12
+}

@@ -1,0 +1,2 @@
+# expect: 不认识的属性 .stack.
+group g { .stack.clip = on }

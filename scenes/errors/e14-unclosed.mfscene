@@ -1,0 +1,3 @@
+# expect: 节点 rect 没有闭合（缺
+rect a {
+  .stack.z = 0

@@ -1,0 +1,4 @@
+# expect: 数字不能以小数点开头（写 0
+rect a {
+  .paint.width = .5
+}

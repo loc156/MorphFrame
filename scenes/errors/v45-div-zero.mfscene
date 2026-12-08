@@ -1,0 +1,2 @@
+# expect: 除零
+rect a { .place.size = (5, 5) .paint.color = fg .stack.alpha = 1 / 0 }

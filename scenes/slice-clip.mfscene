@@ -1,0 +1,106 @@
+# ===========================================================================
+# 求值层第五片：stack.clip（§10）
+#
+#   MorphFrame.exe scenes\v1\slice-clip.mfscene --v1 --still 1.0 --theme deep -o out\v1\clip.png
+#
+# 三件事：圆角矩形当裁剪载体（圆角被保住）、**旋转过**的裁剪窗口（几何蒙版跟着转，
+# 不是轴对齐近似）、path 自己的轮廓当裁剪区。
+# clip 只作用于**子节点** —— 载体自己照常画（这里给了描边，好看清窗口边界）。
+#
+# 注意：子节点的 `place.at` 是**父的局部坐标**，而 rect 的 pivot 默认盒心；
+# 这里把子节点的 pivot 统一写成 (0,0)，坐标就等于"相对窗口左上角"。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 2
+}
+
+group stage {
+  .place.at = (480, 270)
+
+  # 1) 圆角窗口：里面的斜纹被裁到圆角上
+  rect win1 {
+    .place.at = (-390, -210)
+    .place.pivot = (0, 0)
+    .place.size = (300, 180)
+    .radius = 28
+    .paint.stroke = fgDim
+    .paint.width = 1
+    .stack.clip = on
+    .stack.z = 1
+
+    # 底：铺满并溢出窗口
+    rect wash {
+      .place.at = (-80, -80)
+      .place.pivot = (0, 0)
+      .place.size = (460, 340)
+      .paint.color = bgAlt
+    }
+    # 两条斜带：一眼看出圆角裁切
+    rect bandA {
+      .place.at = (-40, -20)
+      .place.pivot = (0, 0)
+      .place.size = (420, 46)
+      .place.rot = 0.5
+      .paint.color = accent
+      .stack.alpha = 0.9
+    }
+    rect bandB {
+      .place.at = (40, 150)
+      .place.pivot = (0, 0)
+      .place.size = (420, 26)
+      .place.rot = 0.5
+      .paint.color = accent
+      .stack.alpha = 0.55
+    }
+  }
+
+  # 2) 旋转的窗口：几何蒙版跟着转，所以裁出来的是斜着的圆角矩形
+  rect win2 {
+    .place.at = (110, -110)
+    .place.size = (280, 180)
+    .place.rot = { @0 0.3; @2 0.55; }
+    .place.pivot = (140, 90)
+    .radius = 20
+    .paint.stroke = fgDim
+    .paint.width = 1
+    .stack.clip = on
+    .stack.z = 1
+
+    rect panel {
+      .place.at = (-40, -40)
+      .place.pivot = (0, 0)
+      .place.size = (360, 260)
+      .paint.color = accent2
+      .paint.color2 = bg
+      .paint.gradient = linear
+      .paint.gradientFrom = (0, 0)
+      .paint.gradientTo = (1, 1)
+      .stack.alpha = 0.85
+    }
+  }
+
+  # 3) path 自己的轮廓当裁剪区（十角星）
+  path win3 {
+    .place.at = (-120, 130)
+    .points = [ (0, -120), (60, -30), (150, -30), (80, 40), (110, 130), (0, 80), (-110, 130), (-80, 40), (-150, -30), (-60, -30) ]
+    .closed = on
+    .paint.stroke = fgDim
+    .paint.width = 1
+    .stack.clip = on
+    .stack.z = 1
+
+    rect wash2 {
+      .place.at = (-170, -150)
+      .place.pivot = (0, 0)
+      .place.size = (340, 320)
+      .paint.color = accent
+      .paint.color2 = accent2
+      .paint.gradient = linear
+      .paint.gradientFrom = (0, 0)
+      .paint.gradientTo = (1, 1)
+      .stack.alpha = 0.9
+    }
+  }
+}

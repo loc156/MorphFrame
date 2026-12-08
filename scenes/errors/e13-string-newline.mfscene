@@ -1,0 +1,5 @@
+# expect: 字符串不能跨行（要换行就写 
+text a {
+  .text = "line one
+line two"
+}

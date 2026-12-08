@@ -1,0 +1,4 @@
+# expect: 属性 .stack.alph
+rect a {
+  .stack.alpha = 1 2
+}

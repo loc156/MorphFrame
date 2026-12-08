@@ -1,0 +1,74 @@
+# ===========================================================================
+# blur 样板（附录 D·D2）—— 这条场景**只有 V1 的新后端画得出来**
+#
+#   MorphFrame.exe scenes\v1\slice-blur.mfscene --v1 --still 0.8 --theme deep -o out\v1\blur.png
+#
+# 三件事：亮斑的光晕（blur 大 + 纯色圆）、文字的荧光（blur 小、颜色暗一点作底层）、
+# 以及"模糊的是一条指令，不是整帧"——旁边的锐利方块和虚线不能被糊到。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 2
+}
+
+group stage {
+  .place.at = (480, 270)
+
+  # 1) 光晕：先画一个大模糊的亮斑，再叠一个锐利的小点
+  ellipse glow {
+    .place.at = (-260, -80)
+    .place.size = (220, 220)
+    .paint.color = accent
+    .stack.blur = { @0 6; @1 26; @2 6; }
+    .stack.z = 0
+  }
+  ellipse core {
+    .place.at = (-260, -80)
+    .place.size = (34, 34)
+    .paint.color = accent
+    .stack.z = 1
+  }
+
+  # 2) 文字荧光：同一条文字画两遍，底下一层模糊
+  text ghost {
+    .place.at = (-40, -190)
+    .place.pivot = (0, 0)
+    .type.font = body
+    .type.fontSize = 84
+    .text = "GLOW"
+    .paint.color = accent2
+    .stack.blur = 18
+    .stack.alpha = 0.85
+    .stack.z = 0
+  }
+  text solid {
+    .place.at = (-40, -190)
+    .place.pivot = (0, 0)
+    .type.font = body
+    .type.fontSize = 84
+    .text = "GLOW"
+    .paint.color = fg
+    .stack.z = 2
+  }
+
+  # 3) 对照组：这两条必须**锐利**，证明模糊只作用于那一条指令
+  rect sharp {
+    .place.at = (110, 40)
+    .place.pivot = (0, 0)
+    .place.size = (260, 120)
+    .radius = 10
+    .paint.color = accent2
+    .paint.stroke = fg
+    .paint.width = 2
+    .stack.z = 3
+  }
+  line frame {
+    .place.from = (110, 200)
+    .place.to = (370, 200)
+    .paint.color = fgDim
+    .paint.width = 2
+    .paint.dash = (10, 8)
+    .stack.z = 3
+  }
+}

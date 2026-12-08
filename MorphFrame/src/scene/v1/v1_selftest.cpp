@@ -1,0 +1,1408 @@
+// ===========================================================================
+// v1_selftest.cpp —— v1 前端的自检
+// ===========================================================================
+//
+// 覆盖三件事：
+//   1. 语法：一堆必须过 / 必须不过的小片段。
+//   2. 链接：每条"名字认不认识""组合对不对"的规则各一个 case。
+//   3. §5.1 的分组规则审计 —— 要求偏差集合**恰好**是已知的那几个（表改了会立刻显形）。
+//
+// 为什么要写死在源码里而不是读 fixtures：这些都是"规则"而不是"内容"，
+// 跟 fixtures 放一起会让人分不清哪个是样例、哪个是断言。
+// ===========================================================================
+
+#include "scene/v1/v1_selftest.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "scene/v1/v1_dump.hpp"
+#include "scene/v1/v1_link.hpp"
+#include "scene/v1/v1_parser.hpp"
+#include "scene/v1/v1_scene.hpp"
+#include "scene/v1/v1_table.hpp"
+
+namespace mf {
+namespace v1 {
+namespace {
+
+struct Expect {
+    Severity severity;
+    const char* contains;
+};
+
+struct Case {
+    const char* name;
+    const char* source;
+    std::vector<Expect> expect;
+};
+
+int gFailures = 0;
+int gCases = 0;
+
+void reportFail(const Case& c, const std::string& why) {
+    ++gFailures;
+    std::printf("  FAIL %-22s %s\n", c.name, why.c_str());
+}
+
+void reportMismatch(const Case& c, const LinkResult& r) {
+    ++gFailures;
+    std::printf("  FAIL %-22s 期望 %d 条诊断，实际 %d 条：\n", c.name,
+                static_cast<int>(c.expect.size()), static_cast<int>(r.diags.size()));
+    for (const Diagnostic& d : r.diags) {
+        std::printf("        [%s] %d:%d %s\n", severityName(d.severity), d.line, d.col,
+                    d.message.c_str());
+    }
+}
+
+void runCase(const Case& c) {
+    ++gCases;
+    Scene scene;
+    ParseError perr;
+    if (!parseScene(c.source, scene, perr)) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 解析就失败了：%d:%d %s\n", c.name, perr.line, perr.col,
+                    perr.message.c_str());
+        return;
+    }
+
+    LinkResult result;
+    linkScene(scene, result);
+
+    if (result.diags.size() != c.expect.size()) {
+        reportMismatch(c, result);
+        return;
+    }
+    // 逐条期望都必须在实际诊断里找到（同一个 severity + 消息包含）
+    std::vector<bool> used(result.diags.size(), false);
+    for (const Expect& e : c.expect) {
+        bool found = false;
+        for (std::size_t i = 0; i < result.diags.size(); ++i) {
+            if (used[i]) continue;
+            if (result.diags[i].severity != e.severity) continue;
+            if (result.diags[i].message.find(e.contains) == std::string::npos) continue;
+            used[i] = true;
+            found = true;
+            break;
+        }
+        if (!found) {
+            reportMismatch(c, result);
+            return;
+        }
+    }
+    std::string what = "无诊断";
+    if (!result.diags.empty()) {
+        what = std::string(severityName(result.diags[0].severity)) + "：" +
+               result.diags[0].message;
+    }
+    std::printf("  PASS %-22s %s\n", c.name, what.c_str());
+}
+
+void checkGroupingAudit() {
+    // §5.1 说"两个类型以上进组、一个类型平铺"。表是从 §9.2 / §B1 逐条抄的，
+    // 这两者目前**不完全一致**。这里把已知的偏差钉死：改表就得改这一行，
+    // 于是"我顺手调整了分组"这件事不可能悄悄发生。
+    const std::vector<std::string> known = {
+        "from", "to",                                 // place.* 但只有 line 有
+        "font", "fontSize", "lineHeight", "align",    // type.* 但只有 text 有
+        "valign", "anchor", "lines"                   //   （§5.1 自己说明了 type.* 是例外）
+    };
+
+    const std::vector<std::string> got = auditGroupingRule();
+    std::vector<std::string> names;
+    for (const std::string& line : got) {
+        const std::size_t cut = line.find("：");
+        names.push_back(cut == std::string::npos ? line : line.substr(0, cut));
+    }
+    std::sort(names.begin(), names.end());
+    std::vector<std::string> want = known;
+    std::sort(want.begin(), want.end());
+
+    ++gCases;
+    if (names == want) {
+        std::printf("  PASS %-22s %d 处已知偏差（与预期一致）\n", "§5.1 分组审计",
+                    static_cast<int>(names.size()));
+        return;
+    }
+    ++gFailures;
+    std::printf("  FAIL %-22s 偏差集合变了：期望 %d 个，实际 %d 个\n", "§5.1 分组审计",
+                static_cast<int>(want.size()), static_cast<int>(names.size()));
+    for (const std::string& line : got) std::printf("        %s\n", line.c_str());
+}
+
+void checkRealScene() {
+    // 真实样例场景：能解析、能链接、0 错误 0 未实现。
+    // 跑自检时的工作目录不一定是项目根，找不到就跳过（不当作失败）。
+    const std::string path = "scenes\\v1\\hello.mfscene";
+    std::string source;
+    std::string err;
+    if (!loadSceneSource(path, source, err)) {
+        std::printf("  SKIP %-22s 找不到 %s\n", "hello.mfscene", path.c_str());
+        return;
+    }
+    ++gCases;
+    Scene scene;
+    ParseError perr;
+    if (!parseScene(source, scene, perr)) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 解析失败：%d:%d %s\n", "hello.mfscene", perr.line, perr.col,
+                    perr.message.c_str());
+        return;
+    }
+    LinkResult result;
+    const bool ok = linkScene(scene, result);
+    if (!ok || result.stats.notes != 0) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 错误 %d、未实现 %d（都应该是 0）\n", "hello.mfscene",
+                    result.stats.errors, result.stats.notes);
+        for (const Diagnostic& d : result.diags) {
+            std::printf("        [%s] %d:%d %s\n", severityName(d.severity), d.line, d.col,
+                        d.message.c_str());
+        }
+        return;
+    }
+    std::printf("  PASS %-22s %d 节点 / %d 属性，0 错误\n", "hello.mfscene", result.stats.nodes,
+                result.stats.attrs);
+}
+
+void checkParseRejects() {
+    struct Bad {
+        const char* name;
+        const char* source;
+        const char* contains;
+    };
+    const Bad bad[] = {
+        {"语法: 缺 {}", "rect a\n", "后面要跟 {"},
+        {"语法: .5", "rect a { .paint.width = .5 }\n", "小数点开头"},
+        {"语法: 小写 e", "rect a { .paint.width = 1e-6 }\n", "大写 E"},
+        {"语法: 单键表", "rect a { .stack.alpha = { @0 1; } }\n", "只有一个关键帧"},
+        {"语法: 空表", "rect a { .stack.alpha = { } }\n", "空帧表"},
+        {"语法: 重复属性", "rect a { .stack.z = 0 .stack.z = 1 }\n", "定义了两次"},
+        {"语法: global 俩", "global { } global { }\n", "只能有一个"},
+        {"语法: 比较连写", "rect a { .stack.alpha = 1 < 2 < 3 }\n", "比较不能连写"},
+        {"语法: 向量三参", "rect a { .place.at = (1, 2, 3) }\n", "只有两个分量"},
+    };
+    for (const Bad& b : bad) {
+        ++gCases;
+        Scene scene;
+        ParseError perr;
+        if (parseScene(b.source, scene, perr)) {
+            ++gFailures;
+            std::printf("  FAIL %-22s 本该报错却通过了\n", b.name);
+            continue;
+        }
+        if (perr.message.find(b.contains) == std::string::npos) {
+            ++gFailures;
+            std::printf("  FAIL %-22s 报错了但文案不对：%s\n", b.name, perr.message.c_str());
+            continue;
+        }
+        std::printf("  PASS %-22s %d:%d\n", b.name, perr.line, perr.col);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 求值 / 帧表：测试也走**真解析器**（把表达式塞进一个最小场景的属性里），
+// 不手搭 AST —— 手搭的 AST 测不到"解析出来的树长什么样"这一层。
+// ---------------------------------------------------------------------------
+bool prepareEval(const char* expr, Scene& holder, const Expr*& out, std::string& error) {
+    const std::string src = std::string("rect __probe { .attr = ") + expr + " }\n";
+    ParseError perr;
+    if (!parseScene(src, holder, perr)) {
+        error = std::to_string(perr.line) + ":" + std::to_string(perr.col) + " " + perr.message;
+        return false;
+    }
+    if (holder.nodes.empty() || holder.nodes[0]->attrs.empty()) {
+        error = "没解析出属性";
+        return false;
+    }
+    const ValueSource& v = holder.nodes[0]->attrs[0].value;
+    if (v.kind != ValueSource::Kind::Expr) {
+        error = "不是一个表达式";
+        return false;
+    }
+    out = v.expr.get();
+    return true;
+}
+
+// 返回 true = **解析成功**；求值有没有问题看 rep —— 类型错误也是一种合法结果，
+// 测试要看的正是它（把"求值返回 false"当成"解析失败"会让一半错误用例永远测不到）。
+bool evalSource(const char* expr, double t, Value& out, EvalReport& rep, std::string& parseError) {
+    Scene holder;
+    const Expr* e = nullptr;
+    if (!prepareEval(expr, holder, e, parseError)) return false;
+    EvalContext ctx;
+    ctx.t = t;
+    ctx.frame = 10;  // 固定下来，`frame + fps` 这类才有确定答案
+    ctx.fps = 30.0;
+    evalExpr(*e, ctx, out, rep);
+    return true;
+}
+
+void checkEvalNumber(const char* name, const char* expr, double t, double want, double tol) {
+    ++gCases;
+    EvalReport rep;
+    Value v;
+    std::string error;
+    if (!evalSource(expr, t, v, rep, error)) {
+        ++gFailures;
+        std::printf("  FAIL %-24s %s（解析或求值失败）\n", name, error.c_str());
+        return;
+    }
+    if (!v.isNumber() || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 得到 %s，%d 条问题\n", name, valueKindName(v.kind),
+                    static_cast<int>(rep.issues.size()));
+        for (const EvalIssue& it : rep.issues) std::printf("        %s\n", it.message.c_str());
+        return;
+    }
+    if (std::fabs(v.number - want) > tol) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 期望 %.12g，得到 %.17g\n", name, want, v.number);
+        return;
+    }
+    std::printf("  PASS %-24s %-28s = %.6g\n", name, expr, v.number);
+}
+
+void checkEvalIssues(const char* name, const char* expr, double t, int wantFatal, int wantDomain,
+                     const char* contains) {
+    ++gCases;
+    EvalReport rep;
+    Value v;
+    std::string error;
+    if (!evalSource(expr, t, v, rep, error)) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 解析失败：%s\n", name, error.c_str());
+        return;
+    }
+    bool hit = false;
+    for (const EvalIssue& it : rep.issues) {
+        if (it.message.find(contains) != std::string::npos) hit = true;
+    }
+    if (rep.fatalCount() != wantFatal || rep.domainCount() != wantDomain || !hit) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 期望 fatal=%d/domain=%d/含「%s」，实际 fatal=%d/domain=%d\n", name,
+                    wantFatal, wantDomain, contains, rep.fatalCount(), rep.domainCount());
+        for (const EvalIssue& it : rep.issues) std::printf("        %s\n", it.message.c_str());
+        return;
+    }
+    std::printf("  PASS %-24s %-28s → %s\n", name, expr,
+                rep.issues.empty() ? "无问题" : rep.issues[0].message.c_str());
+}
+
+void checkEvalBool(const char* name, const char* expr, double t, bool want) {
+    ++gCases;
+    EvalReport rep;
+    Value v;
+    std::string error;
+    if (!evalSource(expr, t, v, rep, error) || !v.isBool() || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 没得到布尔\n", name);
+        return;
+    }
+    if (v.boolean != want) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 期望 %s\n", name, want ? "true" : "false");
+        return;
+    }
+    std::printf("  PASS %-24s %-28s = %s\n", name, expr, v.boolean ? "true" : "false");
+}
+
+void checkEvalVector(const char* name, const char* expr, double t, double x, double y) {
+    ++gCases;
+    EvalReport rep;
+    Value v;
+    std::string error;
+    if (!evalSource(expr, t, v, rep, error) || !v.isVector() || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 没得到向量\n", name);
+        return;
+    }
+    if (std::fabs(v.vec.x - x) > 1e-12 || std::fabs(v.vec.y - y) > 1e-12) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 期望 (%g, %g)，得到 (%g, %g)\n", name, x, y, v.vec.x, v.vec.y);
+        return;
+    }
+    std::printf("  PASS %-24s %-28s = (%g, %g)\n", name, expr, v.vec.x, v.vec.y);
+}
+
+void checkEvalColor(const char* name, const char* expr, double t, double r, double g, double b,
+                    double a) {
+    ++gCases;
+    EvalReport rep;
+    Value v;
+    std::string error;
+    if (!evalSource(expr, t, v, rep, error) || !v.isColor() || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 没得到颜色\n", name);
+        return;
+    }
+    const double tol = 1e-9;
+    if (std::fabs(v.color.r - r) > tol || std::fabs(v.color.g - g) > tol ||
+        std::fabs(v.color.b - b) > tol || std::fabs(v.color.a - a) > tol) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 期望 (%.4f %.4f %.4f %.4f)，得到 (%.4f %.4f %.4f %.4f)\n", name, r,
+                    g, b, a, v.color.r, v.color.g, v.color.b, v.color.a);
+        return;
+    }
+    std::printf("  PASS %-24s %-28s = (%.4f %.4f %.4f %.4f)\n", name, expr, v.color.r, v.color.g,
+                v.color.b, v.color.a);
+}
+
+bool buildTableFromSource(const std::string& tableSource, FrameTable& out, EvalReport& rep,
+                          std::string& error) {
+    Scene holder;
+    ParseError perr;
+    const std::string src = "rect __probe { .attr = " + tableSource + " }\n";
+    if (!parseScene(src, holder, perr)) {
+        error = perr.message;
+        return false;
+    }
+    if (holder.nodes.empty() || holder.nodes[0]->attrs.empty()) {
+        error = "空";
+        return false;
+    }
+    const ValueSource& v = holder.nodes[0]->attrs[0].value;
+    if (v.kind != ValueSource::Kind::Table) {
+        error = "不是帧表";
+        return false;
+    }
+    return buildFrameTable(v, out, rep);
+}
+
+void checkSample(const char* name, const char* tableSrc, double t, double want) {
+    ++gCases;
+    FrameTable table;
+    EvalReport rep;
+    std::string error;
+    if (!buildTableFromSource(tableSrc, table, rep, error) || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 折叠失败：%s\n", name,
+                    rep.issues.empty() ? error.c_str() : rep.issues[0].message.c_str());
+        return;
+    }
+    const Value v = sampleTable(table, t);
+    if (!v.isNumber() || std::fabs(v.number - want) > 1e-12) {
+        ++gFailures;
+        std::printf("  FAIL %-24s t=%g 期望 %g，得到 %s %.6g\n", name, t, want,
+                    valueKindName(v.kind), v.number);
+        return;
+    }
+    std::printf("  PASS %-24s %-26s t=%-5g = %.6g\n", name, tableSrc, t, v.number);
+}
+
+void checkSampleEnum(const char* name, const char* tableSrc, double t, const char* want) {
+    ++gCases;
+    FrameTable table;
+    EvalReport rep;
+    std::string error;
+    if (!buildTableFromSource(tableSrc, table, rep, error) || !rep.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 折叠失败\n", name);
+        return;
+    }
+    const Value v = sampleTable(table, t);
+    if (!v.isEnum() || v.text != want) {
+        ++gFailures;
+        std::printf("  FAIL %-24s t=%g 期望枚举 %s，得到 %s「%s」\n", name, t, want,
+                    valueKindName(v.kind), v.text.c_str());
+        return;
+    }
+    std::printf("  PASS %-24s %-26s t=%-5g = %s\n", name, tableSrc, t, v.text.c_str());
+}
+
+void checkTableRejects(const char* name, const char* tableSrc, const char* contains) {    ++gCases;
+    FrameTable table;
+    EvalReport rep;
+    std::string error;
+    buildTableFromSource(tableSrc, table, rep, error);
+    for (const EvalIssue& it : rep.issues) {
+        if (it.message.find(contains) != std::string::npos) {
+            std::printf("  PASS %-24s %-26s → %s\n", name, tableSrc, it.message.c_str());
+            return;
+        }
+    }
+    ++gFailures;
+    std::printf("  FAIL %-24s 期望报「%s」，实际 %d 条问题\n", name, contains,
+                static_cast<int>(rep.issues.size()));
+    for (const EvalIssue& it : rep.issues) std::printf("        %s\n", it.message.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// 求值层（§2 / §10）：场景 + 时间 → 指令表
+// ---------------------------------------------------------------------------
+HostStyle testHost() {
+    HostStyle host;
+    host.roles.bg = Color::rgb(0x000000);
+    host.roles.bgAlt = Color::rgb(0x111111);
+    host.roles.fg = Color::rgb(0xFFFFFF);
+    host.roles.fgDim = Color::rgb(0x888888);
+    host.roles.accent = Color::rgb(0xFF0000);
+    host.roles.accent2 = Color::rgb(0x00FF00);
+    host.fonts.body = "Segoe UI";
+    host.fonts.mono = "Consolas";
+    return host;
+}
+
+// 假度量：每个**字节** 0.6em。测试只用 ASCII，所以字节数 = 字数，够确定性。
+// 真出图时宿主给的是 DWrite 实测宽度。
+struct FakeMetrics final : TextMetrics {
+    float width(std::string_view utf8, float sizePx, std::string_view) override {
+        return static_cast<float>(utf8.size()) * sizePx * 0.6f;
+    }
+};
+
+bool evalSceneSource(const char* src, double t, std::vector<Cmd>& cmds, std::string& error) {
+    Scene scene;
+    ParseError perr;
+    if (!parseScene(src, scene, perr)) {
+        error = std::to_string(perr.line) + ":" + std::to_string(perr.col) + " " + perr.message;
+        return false;
+    }
+    LinkResult link;
+    if (!linkScene(scene, link)) {
+        error = "链接失败";
+        return false;
+    }
+    PreparedScene prepared;
+    EvalReport prepRep;
+    prepareScene(scene, prepared, prepRep);
+    DrawList list;
+    EvalReport rep;
+    const long long frame = static_cast<long long>(std::llround(t * 60.0));
+    FakeMetrics metrics;
+    evaluateFrame(prepared, testHost(), &metrics, t, frame, 60.0, list, rep);
+    cmds.assign(list.cmds().begin(), list.cmds().end());
+    for (const EvalIssue& it : rep.issues) {
+        if (it.fatal) {
+            error = it.message;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool near(double a, double b, double tol = 1e-4) { return std::fabs(a - b) <= tol; }
+
+void checkPoint(const char* name, const Cmd& c, float lx, float ly, double wx, double wy) {
+    ++gCases;
+    const ::mf::Vec2 p = c.xform.apply(::mf::Vec2{lx, ly});
+    if (!near(p.x, wx) || !near(p.y, wy)) {
+        ++gFailures;
+        std::printf("  FAIL %-24s 局部(%g,%g) 期望 (%.3f, %.3f)，得到 (%.3f, %.3f)\n", name, lx, ly,
+                    wx, wy, p.x, p.y);
+        return;
+    }
+    std::printf("  PASS %-24s 局部(%g,%g) → (%.1f, %.1f)\n", name, lx, ly, p.x, p.y);
+}
+
+void checkSceneEvalSection() {
+    std::printf("\n== v1 求值层（global / group / rect）==\n");
+
+    // 1) 单个 rect：盒子画在局部 (0,0)-(w,h)，默认 pivot = 盒子中心
+    {
+        const char* src =
+            "rect a {\n .place.at = (100, 50)\n .place.size = (20, 10)\n .paint.color = accent\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 1 条指令，得到 %d（%s）\n", "单 rect",
+                        static_cast<int>(cmds.size()), err.c_str());
+        } else {
+            checkPoint("单 rect 左上", cmds[0], 0, 0, 90, 45);
+            checkPoint("单 rect 右下", cmds[0], 20, 10, 110, 55);
+        }
+    }
+
+    // 2) group 的平移叠加（local * parent；组的 pivot 默认 (0,0)）
+    {
+        const char* src =
+            "group g {\n .place.at = (10, 20)\n rect a {\n  .place.at = (5, 5)\n"
+            "  .place.size = (2, 2)\n  .paint.color = accent\n }\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 1 条指令（%s）\n", "组内矩形", err.c_str());
+        } else {
+            checkPoint("组内矩形原点", cmds[0], 0, 0, 14, 24);  // 子 rect 的 pivot 默认盒心 (1,1) → at-(1,1)=(4,4)，组再加 (10,20)
+        }
+    }
+
+    // 3) alpha 表插值 + 沿树相乘
+    {
+        const char* src =
+            "group g {\n .stack.alpha = 0.5\n"
+            " rect a {\n  .place.size = (10, 10)\n  .paint.color = accent\n"
+            "  .stack.alpha = { @0 0; @1 1; }\n }\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.5, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "alpha 相乘", err.c_str());
+        } else if (!near(cmds[0].fill.a, 0.25, 1e-3)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 0.5*0.5=0.25，得到 %.4f\n", "alpha 相乘", cmds[0].fill.a);
+        } else {
+            std::printf("  PASS %-24s 组 0.5 × 节点 0.5（t=0.5）= %.3f\n", "alpha 相乘",
+                        cmds[0].fill.a);
+        }
+    }
+
+    // 4) visible = off 连子树一起不画
+    {
+        const char* src =
+            "group g {\n .stack.visible = off\n rect a {\n  .place.size = (10, 10)\n"
+            "  .paint.color = accent\n }\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        const bool ok = evalSceneSource(src, 0.0, cmds, err);
+        if (!ok || !cmds.empty()) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 0 条指令，得到 %d\n", "visible off",
+                        static_cast<int>(cmds.size()));
+        } else {
+            std::printf("  PASS %-24s 子树整棵跳过\n", "visible off");
+        }
+    }
+
+    // 5) z 排序：先声明 z=5 的，再声明 z=1 的 —— 画出来 z=1 在前
+    {
+        const char* src =
+            "rect high {\n .place.size = (10, 10)\n .paint.color = accent\n .stack.z = 5\n}\n"
+            "rect low {\n .place.size = (10, 10)\n .paint.color = accent2\n .stack.z = 1\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "z 排序", err.c_str());
+        } else if (!(cmds[0].fill.g > cmds[0].fill.r)) {  // accent2 是绿，accent 是红
+            ++gFailures;
+            std::printf("  FAIL %-24s 第一条应该是 z=1（绿），实际 r=%.2f g=%.2f\n", "z 排序",
+                        cmds[0].fill.r, cmds[0].fill.g);
+        } else {
+            std::printf("  PASS %-24s z=1 的绿先画、z=5 的红后画\n", "z 排序");
+        }
+    }
+
+    // 6) layer 排序：front 先声明，也要压在 back 上面
+    {
+        const char* src =
+            "rect f {\n .place.size = (10, 10)\n .paint.color = accent\n .stack.layer = front\n}\n"
+            "rect b {\n .place.size = (10, 10)\n .paint.color = accent2\n .stack.layer = back\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "layer 排序", err.c_str());
+        } else if (!(cmds[0].fill.g > cmds[0].fill.r)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 第一条应该是 back（绿）\n", "layer 排序");
+        } else {
+            std::printf("  PASS %-24s back 先画、front 后画\n", "layer 排序");
+        }
+    }
+
+    // 7) 同 layer 同 z：按先序声明
+    {
+        const char* src =
+            "rect one {\n .place.size = (10, 10)\n .paint.color = accent\n}\n"
+            "rect two {\n .place.size = (10, 10)\n .paint.color = accent2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "同 z 先序", err.c_str());
+        } else if (!(cmds[0].fill.r > cmds[0].fill.g)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 第一条应该是先声明的红\n", "同 z 先序");
+        } else {
+            std::printf("  PASS %-24s 按先序声明\n", "同 z 先序");
+        }
+    }
+
+    // 8) ellipse：盒心 pivot，box 就是 size；fill + stroke 一条指令
+    {
+        const char* src =
+            "ellipse e {\n .place.at = (100, 100)\n .place.size = (40, 20)\n"
+            " .paint.color = accent\n .paint.stroke = fg\n .paint.width = 3\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "ellipse 指令", err.c_str());
+        } else if (cmds[0].kind != CmdKind::Ellipse || !cmds[0].hasFill || !cmds[0].hasStroke ||
+                   !near(cmds[0].box.w, 40) || !near(cmds[0].box.h, 20) ||
+                   !near(cmds[0].strokeWidth, 3)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s kind/fill/stroke/box 不对\n", "ellipse 指令");
+        } else {
+            std::printf("  PASS %-24s Ellipse 40x20，fill+stroke 宽 3\n", "ellipse 指令");
+        }
+        if (!cmds.empty()) checkPoint("ellipse 盒心", cmds[0], 20, 10, 100, 100);
+    }
+
+    // 9) line：墨是 paint.color（§A7），from/to 是局部坐标
+    {
+        const char* src =
+            "line l {\n .place.at = (10, 10)\n .place.from = (0, 0)\n .place.to = (50, 0)\n"
+            " .paint.color = accent\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "line 指令", err.c_str());
+        } else if (cmds[0].kind != CmdKind::Path || cmds[0].hasFill || !cmds[0].hasStroke ||
+                   cmds[0].points.size() != 2 || !near(cmds[0].points[1].x, 50) ||
+                   !near(cmds[0].strokeWidth, 2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s kind/端点/width 不对\n", "line 指令");
+        } else {
+            // line 走的是和 path 同一条管线（于是 progress / dash / arrow 免费）
+            std::printf("  PASS %-24s 两点 Path (0,0)→(50,0)，宽 2，没有 fill\n", "line 指令");
+        }
+        if (!cmds.empty()) checkPoint("line 起点", cmds[0], 0, 0, 10, 10);
+    }
+
+    // 10) line 没有 paint.color = 没有墨（§A7），是硬错误
+    {
+        const char* src = "line l {\n .place.from = (0, 0)\n .place.to = (10, 0)\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (evalSceneSource(src, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 本该报错却通过了\n", "line 无墨");
+        } else {
+            std::printf("  PASS %-24s %s\n", "line 无墨", err.c_str());
+        }
+    }
+
+    // 11) text：给了盒子就只做对齐与裁切；行距 = 字号 × lineHeight（§B2·3）
+    {
+        const char* src =
+            "text t {\n .place.at = (100, 50)\n .place.size = (200, 60)\n"
+            " .type.fontSize = 20\n .type.lineHeight = 1.5\n .type.align = center\n"
+            " .type.valign = middle\n .text = \"hi\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "text 有盒子", err.c_str());
+        } else if (cmds[0].kind != CmdKind::Text || !cmds[0].noWrap ||
+                   !near(cmds[0].lineHeight, 1.5) || cmds[0].align != 1 || cmds[0].valign != 1 ||
+                   !near(cmds[0].box.w, 200) || !near(cmds[0].box.h, 60)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s kind/noWrap/lineHeight/align/box 不对\n", "text 有盒子");
+        } else {
+            std::printf("  PASS %-24s Text 200x60，居中对齐，行距 1.5em，不折行\n", "text 有盒子");
+        }
+    }
+
+    // 12) text：省略 size = 内容块（宽 = 最宽行；高 = 行数 × 行距）
+    {
+        const char* src =
+            "text t {\n .type.fontSize = 10\n .type.lineHeight = 2\n"
+            " .text = \"ab\\nwxyz\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "text 自动尺寸", err.c_str());
+        } else if (!near(cmds[0].box.w, 4 * 10 * 0.6, 1e-2) || !near(cmds[0].box.h, 40, 1e-2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望宽 24、高 40，得到 %.2fx%.2f\n", "text 自动尺寸",
+                        cmds[0].box.w, cmds[0].box.h);
+        } else {
+            std::printf("  PASS %-24s 宽=最宽行 24、高=2×20=40\n", "text 自动尺寸");
+        }
+    }
+
+    // 13) text：type.lines 只画前 N 行，但块高仍按全部行算（§B2·8）
+    {
+        const char* src =
+            "text t {\n .type.fontSize = 10\n .type.lines = 1\n"
+            " .text = \"a\\nb\\nc\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "text lines", err.c_str());
+        } else if (cmds[0].text != "a" || !near(cmds[0].box.h, 3 * 10 * 1.4, 1e-2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 文本「%s」高 %.2f\n", "text lines", cmds[0].text.c_str(),
+                        cmds[0].box.h);
+        } else {
+            std::printf("  PASS %-24s 只画 1 行，块高按 3 行算\n", "text lines");
+        }
+    }
+
+    // 14) format 模板（§B3）与 value 槽
+    {
+        const char* src =
+            "text t {\n .type.fontSize = 10\n .format = \"{v:.1f}|{t:.2f}|{{x}}|{frame}\"\n"
+            " .value = 2.5\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.5, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "format 模板", err.c_str());
+        } else if (cmds[0].text != "2.5|0.50|{x}|30") {
+            ++gFailures;
+            std::printf("  FAIL %-24s 得到「%s」\n", "format 模板", cmds[0].text.c_str());
+        } else {
+            std::printf("  PASS %-24s 「%s」\n", "format 模板", cmds[0].text.c_str());
+        }
+    }
+
+    // 15) path：折线 / 填充 / 平滑（§9.3 / §9.4）
+    {
+        const char* src =
+            "path p {\n .points = [ (0, 0), (50, 20), (100, 0) ]\n"
+            " .paint.stroke = accent\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "path 折线", err.c_str());
+        } else if (cmds[0].kind != CmdKind::Path || cmds[0].points.size() != 3 ||
+                   cmds[0].closed || !cmds[0].hasStroke || cmds[0].hasFill) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 点数 %d、closed %d\n", "path 折线",
+                        static_cast<int>(cmds[0].points.size()), cmds[0].closed ? 1 : 0);
+        } else {
+            std::printf("  PASS %-24s Path 3 点、开放、只有描边\n", "path 折线");
+        }
+    }
+
+    // 16) path：平滑会加密折线；闭合 + 填充
+    {
+        const char* src =
+            "path p {\n .points = [ (0, 0), (80, 60), (160, 0) ]\n .closed = on\n .smooth = on\n"
+            " .paint.color = accent\n .paint.stroke = fg\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "path 平滑闭合", err.c_str());
+        } else if (!cmds[0].closed || !cmds[0].hasFill || cmds[0].points.size() <= 3) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 点数 %d（平滑后应该加密）\n", "path 平滑闭合",
+                        static_cast<int>(cmds[0].points.size()));
+        } else {
+            std::printf("  PASS %-24s 平滑加密到 %d 点、闭合并填充\n", "path 平滑闭合",
+                        static_cast<int>(cmds[0].points.size()));
+        }
+    }
+
+    // 17) path：progress 按弧长裁剪（50% 就停在半路）
+    {
+        const char* src =
+            "path p {\n .points = [ (0, 0), (100, 0) ]\n .paint.progress = 0.5\n"
+            " .paint.stroke = accent\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].points.size() != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "path progress", err.c_str());
+        } else if (!near(cmds[0].points[1].x, 50, 1e-3)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 末端期望 50，得到 %.3f\n", "path progress",
+                        cmds[0].points[1].x);
+        } else {
+            std::printf("  PASS %-24s 100 长的线走一半停在 50\n", "path progress");
+        }
+    }
+
+    // 18) path：虚线沿弧长拆段（10 段长 + 10 间隔，100 长 → 5 段）
+    {
+        const char* src =
+            "path p {\n .points = [ (0, 0), (100, 0) ]\n .paint.dash = (10, 10)\n"
+            " .paint.stroke = accent\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "path 虚线", err.c_str());
+        } else if (cmds.size() != 5) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 5 段，得到 %d\n", "path 虚线",
+                        static_cast<int>(cmds.size()));
+        } else {
+            std::printf("  PASS %-24s 100 长拆成 5 段 10+10\n", "path 虚线");
+        }
+    }
+
+    // 19) path：箭头是两条 V 线（§A5），闭合路径给箭头是错误
+    {
+        const char* src =
+            "path p {\n .points = [ (0, 0), (100, 0) ]\n .paint.arrow = end\n"
+            " .paint.stroke = accent\n .paint.width = 2\n .paint.arrowSize = 5\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "path 箭头", err.c_str());
+        } else if (cmds.size() != 3) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 1 条 path + 2 条 V 线，得到 %d 条\n", "path 箭头",
+                        static_cast<int>(cmds.size()));
+        } else {
+            std::printf("  PASS %-24s 1 条 path + 2 条 V 线\n", "path 箭头");
+        }
+
+        const char* bad =
+            "path p {\n .points = [ (0, 0), (100, 0), (50, 50) ]\n .closed = on\n"
+            " .paint.arrow = end\n .paint.stroke = accent\n}\n";
+        std::vector<Cmd> cmds2;
+        std::string err2;
+        ++gCases;
+        if (evalSceneSource(bad, 0.0, cmds2, err2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 闭合 path 给箭头本该报错\n", "闭合不给箭头");
+        } else {
+            std::printf("  PASS %-24s %s\n", "闭合不给箭头", err2.c_str());
+        }
+    }
+
+    // 21) 渐变填充（§A2）：linear / radial / object 单位的笔映射
+    {
+        const char* src =
+            "rect a {\n .place.size = (100, 50)\n .paint.color = accent\n .paint.color2 = bg\n"
+            " .paint.gradient = linear\n .paint.gradientFrom = (0, 0)\n"
+            " .paint.gradientTo = (1, 0)\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].fillGradient != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s fillGradient 不是 1（%s）\n", "linear 渐变", err.c_str());
+        } else if (!near(cmds[0].p1.x, 1, 1e-6)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 终点不是 (1,0)\n", "linear 渐变");
+        } else {
+            std::printf("  PASS %-24s fillGradient=1，笔映射到盒子里\n", "linear 渐变");
+        }
+        if (!cmds.empty()) {
+            const ::mf::Vec2 origin = cmds[0].brushXform.apply(::mf::Vec2{0, 0});
+            const ::mf::Vec2 corner = cmds[0].brushXform.apply(::mf::Vec2{1, 1});
+            ++gCases;
+            if (!near(origin.x, 0) || !near(origin.y, 0) || !near(corner.x, 100) ||
+                !near(corner.y, 50)) {
+                ++gFailures;
+                std::printf("  FAIL %-24s (0,0)→(%.1f,%.1f)、(1,1)→(%.1f,%.1f)\n", "渐变笔映射",
+                            origin.x, origin.y, corner.x, corner.y);
+            } else {
+                std::printf("  PASS %-24s 单位空间 (0,0)-(1,1) → 盒子 100x50\n", "渐变笔映射");
+            }
+        }
+    }
+
+    // 22) radial + user 单位：笔映射是单位矩阵，几何直接用局部像素
+    {
+        const char* src =
+            "ellipse e {\n .place.size = (80, 40)\n .paint.color = accent\n .paint.color2 = bg\n"
+            " .paint.gradient = radial\n .paint.gradientCenter = (0.5, 0.5)\n"
+            " .paint.gradientRadius = 0.5\n .paint.gradientUnits = user\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].fillGradient != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s fillGradient 不是 2（%s）\n", "radial + user", err.c_str());
+        } else {
+            const ::mf::Vec2 p = cmds[0].brushXform.apply(::mf::Vec2{1, 1});
+            if (!near(p.x, 1) || !near(p.y, 1)) {
+                ++gFailures;
+                std::printf("  FAIL %-24s user 单位的笔映射应该是单位矩阵\n", "radial + user");
+            } else {
+                std::printf("  PASS %-24s fillGradient=2，user 单位不套盒子映射\n", "radial + user");
+            }
+        }
+    }
+
+    // 23) 描边永远是纯色：渐变只作用在 fill 上（§A2）
+    {
+        const char* src =
+            "rect a {\n .place.size = (10, 10)\n .paint.color = accent\n .paint.color2 = bg\n"
+            " .paint.gradient = linear\n .paint.gradientFrom = (0, 0)\n .paint.gradientTo = (1, 0)\n"
+            " .paint.stroke = fg\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "描边纯色", err.c_str());
+        } else if (!cmds[0].hasStroke || cmds[0].stroke.a <= 0.0f) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 描边丢了\n", "描边纯色");
+        } else {
+            std::printf("  PASS %-24s fill 走渐变、stroke 仍是纯色\n", "描边纯色");
+        }
+    }
+    // 24) clip（§10）：只作用于子节点，形状与半径都带过去
+    {
+        const char* src =
+            "rect win {\n .place.at = (100, 100)\n .place.size = (200, 100)\n .radius = 16\n"
+            " .paint.stroke = fg\n .stack.clip = on\n"
+            " rect kid {\n  .place.at = (0, 0)\n  .place.pivot = (0, 0)\n  .place.size = (400, 300)\n"
+            "  .paint.color = accent\n }\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 2 条指令（窗口自己 + 子节点），得到 %d（%s）\n", "clip 作用面",
+                        static_cast<int>(cmds.size()), err.c_str());
+        } else if (!cmds[0].clipIds.empty() || cmds[1].clipIds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 窗口自己不该被裁（%d），子节点该被裁（%d）\n", "clip 作用面",
+                        static_cast<int>(cmds[0].clipIds.size()),
+                        static_cast<int>(cmds[1].clipIds.size()));
+        } else {
+            std::printf("  PASS %-24s 载体自己不裁、子节点被裁\n", "clip 作用面");
+        }
+    }
+
+    // 25) clip 的形状：圆角保住，区域进 DrawList::clips()
+    {
+        const char* src =
+            "rect win {\n .place.at = (100, 100)\n .place.size = (200, 100)\n .radius = 16\n"
+            " .place.pivot = (0, 0)\n .paint.stroke = fg\n .stack.clip = on\n"
+            " rect kid {\n  .place.size = (10, 10)\n  .place.pivot = (0, 0)\n  .paint.color = accent\n }\n}\n";
+        Scene scene;
+        ParseError perr;
+        ++gCases;
+        if (!parseScene(src, scene, perr)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 解析失败\n", "clip 形状");
+        } else {
+            LinkResult link;
+            linkScene(scene, link);
+            PreparedScene prepared;
+            EvalReport prepRep;
+            prepareScene(scene, prepared, prepRep);
+            DrawList list;
+            EvalReport rep;
+            FakeMetrics metrics;
+            evaluateFrame(prepared, testHost(), &metrics, 0.0, 0, 60.0, list, rep);
+            if (list.clips().size() != 1) {
+                ++gFailures;
+                std::printf("  FAIL %-24s clips() 有 %d 个\n", "clip 形状",
+                            static_cast<int>(list.clips().size()));
+            } else if (list.clips()[0].kind != ClipShape::Kind::Rect ||
+                       !near(list.clips()[0].radius, 16, 1e-3) ||
+                       !near(list.clips()[0].box.w, 200, 1e-3)) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 形状不对（radius %.1f）\n", "clip 形状",
+                            list.clips()[0].radius);
+            } else {
+                std::printf("  PASS %-24s Rect 200x100，圆角 16 保住了\n", "clip 形状");
+            }
+        }
+    }
+    // 26) stack.blur（附录 D·D2）：落在指令上，并让 PreparedScene 标出"要设备上下文后端"
+    {
+        const char* src =
+            "rect a {\n .place.size = (40, 40)\n .paint.color = accent\n .stack.blur = 12\n}\n"
+            "rect b {\n .place.size = (10, 10)\n .paint.color = fg\n}\n";
+        Scene scene;
+        ParseError perr;
+        ++gCases;
+        if (!parseScene(src, scene, perr)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 解析失败\n", "blur 落点");
+        } else {
+            LinkResult link;
+            linkScene(scene, link);
+            PreparedScene prepared;
+            EvalReport prepRep;
+            prepareScene(scene, prepared, prepRep);
+            DrawList list;
+            EvalReport rep;
+            FakeMetrics metrics;
+            evaluateFrame(prepared, testHost(), &metrics, 0.0, 0, 60.0, list, rep);
+            if (!prepared.usesBlur) {
+                ++gFailures;
+                std::printf("  FAIL %-24s usesBlur 还是 false\n", "blur 落点");
+            } else if (list.cmds().size() != 2 || !near(list.cmds()[0].blur, 12, 1e-4) ||
+                       list.cmds()[1].blur != 0.0f) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 第一条 blur=%.1f、第二条 blur=%.1f\n", "blur 落点",
+                            list.cmds().empty() ? -1.0f : list.cmds()[0].blur,
+                            list.cmds().size() < 2 ? -1.0f : list.cmds()[1].blur);
+            } else {
+                std::printf("  PASS %-24s 只有带属性的那条指令 blur=12，usesBlur=true\n", "blur 落点");
+            }
+        }
+    }
+
+    // 27) 没用 blur 的场景不该被推到设备上下文后端
+    {
+        const char* src = "rect a {\n .place.size = (10, 10)\n .paint.color = fg\n}\n";
+        Scene scene;
+        ParseError perr;
+        ++gCases;
+        if (!parseScene(src, scene, perr)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 解析失败\n", "blur 不误判");
+        } else {
+            PreparedScene prepared;
+            EvalReport prepRep;
+            prepareScene(scene, prepared, prepRep);
+            ++gCases;
+            if (prepared.usesBlur) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 没用 blur 却标成 true\n", "blur 不误判");
+            } else {
+                std::printf("  PASS %-24s 没用 blur 就留在老后端\n", "blur 不误判");
+            }
+        }
+    }
+    // 28) 点函数（§9.3）：i 是序号、u = i/(count-1)，两者都只在 .point 的值里可见
+    {
+        const char* src =
+            "path p {\n .count = 3\n .point = (i * 10, u * 100)\n .paint.stroke = fg\n"
+            " .paint.width = 1\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].points.size() != 3) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 3 个点（%s）\n", "点函数 i/u", err.c_str());
+        } else {
+            const ::mf::Vec2& p0 = cmds[0].points[0];
+            const ::mf::Vec2& p1 = cmds[0].points[1];
+            const ::mf::Vec2& p2 = cmds[0].points[2];
+            if (!near(p0.x, 0) || !near(p0.y, 0) || !near(p1.x, 10) || !near(p1.y, 50) ||
+                !near(p2.x, 20) || !near(p2.y, 100)) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 得到 (%.0f,%.0f) (%.0f,%.0f) (%.0f,%.0f)\n", "点函数 i/u",
+                            p0.x, p0.y, p1.x, p1.y, p2.x, p2.y);
+            } else {
+                std::printf("  PASS %-24s count=3 → (0,0) (10,50) (20,100)\n", "点函数 i/u");
+            }
+        }
+    }
+
+    // 29) count < 2 是错的（i/u 的作用域由链接层的"不认识的名字"兜住，见规则用例）
+    {
+        const char* badCount =
+            "path p {\n .count = 1\n .point = (0, 0)\n .paint.stroke = fg\n}\n";
+        std::vector<Cmd> cmds2;
+        std::string err2;
+        ++gCases;
+        if (evalSceneSource(badCount, 0.0, cmds2, err2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s count=1 本该报错\n", "count 下限");
+        } else {
+            std::printf("  PASS %-24s %s\n", "count 下限", err2.c_str());
+        }
+    }
+    // 30) 多段虚线（§13.10）：[10,6,2,6] 在 100 长的线上应该切出 8 段，第二段长 2
+    {
+        const char* src =
+            "line l {\n .place.from = (0, 0)\n .place.to = (100, 0)\n .paint.color = fg\n"
+            " .paint.width = 1\n .paint.dash = [ 10, 6, 2, 6 ]\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 9) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 9 段，得到 %d（%s）\n", "多段虚线",
+                        static_cast<int>(cmds.size()), err.c_str());
+        } else if (!near(cmds[1].points[0].x, 16) || !near(cmds[1].points[1].x, 18)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 第二段期望 16→18，得到 %.0f→%.0f\n", "多段虚线",
+                        cmds[1].points[0].x, cmds[1].points[1].x);
+        } else {
+            std::printf("  PASS %-24s [10,6,2,6] → 9 段，第二段 16→18\n", "多段虚线");
+        }
+    }
+    // 20) §2：同一帧求两次，指令表哈希必须一致；换顺序求也不变
+    {
+        const char* src =
+            "group g {\n .place.at = (100, 100)\n .stack.alpha = { @0 0; @1 1 easeOut; }\n"
+            " rect a {\n  .place.size = (20, 10)\n  .place.rot = { @0 -0.2; @1 0; }\n"
+            "  .paint.color = accent\n }\n}\n";
+        ++gCases;
+        Scene scene;
+        ParseError perr;
+        if (!parseScene(src, scene, perr)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 解析失败\n", "同帧稳定");
+        } else {
+            LinkResult link;
+            linkScene(scene, link);
+            PreparedScene prepared;
+            EvalReport rep;
+            prepareScene(scene, prepared, rep);
+            auto hashAt = [&](double t) {
+                DrawList l;
+                EvalReport r;
+                evaluateFrame(prepared, testHost(), nullptr, t, static_cast<long long>(t * 60),
+                              60.0, l, r);
+                return hashDrawList(l);
+            };
+            const std::uint64_t h1 = hashAt(0.37);
+            const std::uint64_t h2 = hashAt(0.37);
+            const std::uint64_t h2b = hashAt(0.9);  // 中间插一帧别的
+            const std::uint64_t h3 = hashAt(0.37);
+            (void)h2b;
+            if (h1 != h2 || h1 != h3) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 同一帧两次求值哈希不同（有跨帧状态）\n", "同帧稳定");
+            } else {
+                std::printf("  PASS %-24s 同一帧 3 次求值哈希一致\n", "同帧稳定");
+            }
+        }
+    }
+}
+
+void checkEvalSection() {
+    std::printf("\n== v1 求值：数字与内置量 ==\n");
+    checkEvalNumber("优先级", "1 + 2 * 3", 0, 7, 1e-12);
+    checkEvalNumber("幂右结合", "2 ^ 3 ^ 2", 0, 512, 1e-12);
+    checkEvalNumber("负号先于幂", "-2 ^ 2", 0, 4, 1e-12);  // (-2)^2，按 §7.2 的文法
+    checkEvalNumber("三角函数", "sin(pi / 2)", 0, 1, 1e-12);
+    checkEvalNumber("取整", "floor(-1.5) + ceil(-1.5)", 0, -3, 1e-12);
+    checkEvalNumber("frac 负数", "frac(-0.25)", 0, 0.75, 1e-12);
+    checkEvalNumber("round", "round(2.5)", 0, 3, 1e-12);
+    checkEvalNumber("sign", "sign(-3) + sign(0) + sign(2)", 0, 0, 1e-12);
+    checkEvalNumber("clamp", "clamp(5, 0, 1)", 0, 1, 1e-12);
+    checkEvalNumber("lerp", "lerp(0, 10, 0.25)", 0, 2.5, 1e-12);
+    checkEvalNumber("smoothstep", "smoothstep(0, 1, 0.5)", 0, 0.5, 1e-12);
+    checkEvalNumber("hypot", "hypot(3, 4)", 0, 5, 1e-12);
+    checkEvalNumber("atan2", "atan2(1, 1)", 0, 0.7853981633974483, 1e-12);
+    checkEvalNumber("t", "t * 2", 2.5, 5, 1e-12);
+    checkEvalNumber("frame+fps", "frame + fps", 0, 40, 1e-12);
+    checkEvalNumber("if 惰性", "if(t == 0, 10, 1 / t)", 0, 10, 1e-12);
+
+    std::printf("\n== v1 求值：布尔 / 向量 / 颜色 ==\n");
+    checkEvalBool("not", "not (1 < 2)", 0, false);
+    checkEvalBool("and 短路", "1 > 2 and (1 / 0 > 1)", 0, false);  // 右边不该算：没有除零问题
+    checkEvalNumber("if 选值", "if(1 < 2, 5, 6)", 0, 5, 1e-12);
+    checkEvalNumber("取分量 .y", "(1200, 200).y", 0, 200, 1e-12);
+    checkEvalVector("数乘向量", "2 * (1, 2)", 0, 2, 4);
+    checkEvalVector("向量相减", "(5, 7) - (1, 2)", 0, 4, 5);
+    checkEvalColor("rgba 刻度", "rgba(127.5, 0, 255, 1)", 0, 0.5, 0, 1, 1);
+    checkEvalColor("rgba 越界夹取", "rgba(300, -10, 0, 2)", 0, 1, 0, 0, 1);
+    checkEvalColor("mix 中点", "mix(rgba(0,0,0,1), rgba(255,255,255,1), 0.5)", 0, 0.5, 0.5, 0.5, 1);
+    checkEvalColor("fade 叠乘", "fade(rgba(0,0,255,1), 0.5)", 0, 0, 0, 1, 0.5);
+
+    std::printf("\n== v1 求值：错误 ==\n");
+    checkEvalIssues("除零", "1 / 0", 0, 0, 1, "除零");
+    checkEvalIssues("sqrt 负数", "sqrt(-1)", 0, 0, 1, "负数");
+    checkEvalIssues("颜色加减", "rgba(0,0,0,1) + rgba(255,255,255,1)", 0, 1, 0, "颜色不能加减");
+    // §13.13：颜色只认 == / !=；取分量只认 .r/.g/.b/.a
+    checkEvalIssues("颜色比大小", "rgba(0,0,0,1) < rgba(1,1,1,1)", 0, 1, 0, "颜色只能比 == / !=");
+    checkEvalIssues("颜色取 .x", "(rgba(0,0,0,1)).x", 0, 1, 0, "颜色没有 .x / .y");
+    checkEvalIssues("颜色比数字", "rgba(0,0,0,1) == 1", 0, 1, 0, "颜色只能和颜色比");
+    checkEvalIssues("字符串运算", "\"a\" + 1", 0, 1, 0, "不能对");
+    checkEvalIssues("不认识的函数", "sincc(1)", 0, 1, 0, "不认识的函数");
+
+    std::printf("\n== v1 求值：hash 确定性（§2 推论 3）==\n");
+    {
+        ++gCases;
+        EvalReport rep1;
+        EvalReport rep2;
+        Value v1;
+        Value v2;
+        std::string error;
+        const bool ok1 = evalSource("hash(t * 13 + 7)", 1.5, v1, rep1, error);
+        const bool ok2 = evalSource("hash(t * 13 + 7)", 1.5, v2, rep2, error);
+        if (!ok1 || !ok2 || !v1.isNumber() || v1.number != v2.number || v1.number < 0.0 ||
+            v1.number >= 1.0) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 两次求值不一致或超出 [0,1)\n", "hash 确定性");
+        } else {
+            std::printf("  PASS %-24s 两次都是 %.12f\n", "hash 确定性", v1.number);
+        }
+    }
+
+    std::printf("\n== v1 帧表（§6）==\n");
+    checkSample("默认线性", "{ @0 0; @2 1; }", 1, 0.5);
+    checkSample("首键之前保持", "{ @0 5; @2 1; }", -1, 5);
+    checkSample("末键之后保持", "{ @0 5; @2 1; }", 99, 1);
+    checkSample("键时刻取本值", "{ @0 0; @2 1; }", 0, 0);
+    checkSample("over 提前到头", "{ @0 0 over 0.5; @2 1; }", 1, 1);
+    checkSample("over 中途", "{ @0 0 over 0.5; @2 1; }", 0.25, 0.5);
+    checkSample("easeIn 中点", "{ @0 0 easeIn; @2 1; }", 1, 0.25);
+    checkSample("easeOut 中点", "{ @0 0 easeOut; @2 1; }", 1, 0.75);
+    checkSample("同刻多键后写者生效", "{ @1 3; @1 9; @2 20; }", 1, 9);
+    checkSampleEnum("枚举阶跃", "{ @0 off; @1 on; }", 0.5, "off");
+    checkSampleEnum("枚举阶跃后", "{ @0 off; @1 on; }", 1, "on");
+    checkSampleEnum("枚举前保持", "{ @1 off; @2 on; }", 0, "off");
+    checkTableRejects("键不递增", "{ @2 1; @1 2; }", "必须递增");
+    checkTableRejects("值类型不一致", "{ @0 1; @1 (2, 3); }", "类型要一致");
+    checkTableRejects("枚举写缓动", "{ @0 off easeIn; @1 on; }", "不能插值");
+    checkTableRejects("键值里写 t", "{ @0 t; @1 2; }", "常量");
+    checkTableRejects("over 写 t", "{ @0 1 over (t); @2 2; }", "常量");
+}
+
+}  // namespace
+
+int runSelfTest() {
+    gFailures = 0;
+    gCases = 0;
+
+    std::printf("== v1 语法 ==\n");
+    checkParseRejects();
+
+    std::printf("\n== v1 链接：类型词 ==\n");
+    const Case typeCases[] = {
+        {"rect 正常", "rect a { .paint.color = fg }\n", {}},
+        {"line 正常（无 stroke）", "line l { .paint.color = fg .paint.width = 2 }\n", {}},
+        {"不认识的类型", "foo a { }\n", {{Severity::Error, "不认识的节点类型 foo"}}},
+        {"死词 roundrect", "roundrect a { }\n", {{Severity::Error, "roundrect"}}},
+        {"死词 glow", "glow a { }\n", {{Severity::Error, "不认识的节点类型 glow"}}},
+        {"留词 math", "math a { }\n", {{Severity::Note, "认识但未实现"}}},
+        {"留词 particles", "particles a { }\n", {{Severity::Note, "认识但未实现"}}},
+    };
+    for (const Case& c : typeCases) runCase(c);
+
+    std::printf("\n== v1 链接：属性表 ==\n");
+    const Case attrCases[] = {
+        {"不认识的属性", "rect a { .paint.color = fg .place.zzz = 1 }\n",
+         {{Severity::Error, "不认识的属性 .place.zzz"}}},
+        {"ellipse 无 radius", "ellipse a { .paint.color = fg .radius = 2 }\n",
+         {{Severity::Error, "ellipse 没有 radius"}}},
+        {"group 无 size", "group g { .place.size = (1, 1) }\n",
+         {{Severity::Error, "group 没有 size"}}},
+        {"group 不能 clip", "group g { .stack.clip = on }\n",
+         {{Severity::Error, "当不了裁剪载体"}}},
+        {"group 不能 blur", "group g { .stack.blur = 4 }\n",
+         {{Severity::Error, "模糊只做节点级"}}},
+        {"path 无 size", "path p { .paint.color = fg .points = [(0, 0)] .place.size = (1, 1) }\n",
+         {{Severity::Error, "path 没有 size"}}},
+        {"text 无 stroke", "text t { .text = \"x\" .paint.stroke = fg }\n",
+         {{Severity::Error, "文字只有墨"}}},
+        {"text 无 clip", "text t { .text = \"x\" .stack.clip = on }\n",
+         {{Severity::Error, "clip 没有意义"}}},
+        {"value 通配（text）", "text t { .format = \"{v}\" .value.duration = 6 }\n", {}},
+        {"value 不给 rect", "rect a { .paint.color = fg .value.x = 1 }\n",
+         {{Severity::Error, "不认识的属性 .value.x"}}},
+    };
+    for (const Case& c : attrCases) runCase(c);
+
+    std::printf("\n== v1 链接：结构规则 ==\n");
+    const Case ruleCases[] = {
+        {"面形无油墨", "rect a { }\n", {{Severity::Error, "既没有 paint.color"}}},
+        {"有 width 无 stroke", "rect a { .paint.color = fg .paint.width = 2 }\n",
+         {{Severity::Error, "有 paint.width 却没有 paint.stroke"}}},
+        {"line 有 width 可用", "line l { .paint.color = fg .paint.width = 2 }\n", {}},
+        {"dash 无油墨", "line l { .paint.dash = (2, 2) }\n",
+         {{Severity::Error, "有 paint.dash 却既没有"}}},
+        {"text 与 format 二选一", "text t { .text = \"x\" .format = \"y\" }\n",
+         {{Severity::Error, "二选一"}}},
+        {"valign 要 size", "text t { .text = \"x\" .type.valign = middle }\n",
+         {{Severity::Error, "没有 place.size"}}},
+        {"points 与 count 互斥", "path p { .paint.color = fg .points = [(0, 0)] .count = 3 }\n",
+         {{Severity::Error, "互斥"}}},
+        {"arrow = triangle", "line l { .paint.color = fg .paint.arrow = triangle }\n",
+         {{Severity::Note, "triangle"}}},
+        {"gradient = conic", "rect a { .paint.color = fg .paint.gradient = conic }\n",
+         {{Severity::Note, "conic"}}},
+    };
+    for (const Case& c : ruleCases) runCase(c);
+
+    std::printf("\n== 真实场景 ==\n");
+    checkRealScene();
+
+    std::printf("\n== v1 类型（§5.2）==\n");
+    const Case valueTypeCases[] = {
+        {"颜色收角色", "rect a { .paint.color = accent }\n", {}},
+        {"颜色收第二个角色", "rect a { .paint.color = accent2 .paint.stroke = bgAlt }\n", {}},
+        {"颜色不收枚举", "rect a { .paint.color = on }\n", {{Severity::Error, "要颜色"}}},
+        {"颜色收 if", "rect a { .paint.color = if(t < 1, accent, fg) }\n", {}},
+        {"颜色收 mix", "rect a { .paint.color = mix(accent, fg, 0.5) }\n", {}},
+        {"不认识的名字", "rect a { .paint.color = bluish }\n",
+         {{Severity::Error, "不认识的名字 bluish"}}},
+        {"向量属性收数字", "rect a { .paint.color = fg .place.at = 5 }\n",
+         {{Severity::Error, "要向量"}}},
+        {"数字属性收向量", "rect a { .paint.color = fg .stack.alpha = (1, 2) }\n",
+         {{Severity::Error, "要数字"}}},
+        {"scale 收数字", "rect a { .paint.color = fg .place.scale = 2 }\n", {}},
+        {"scale 收向量", "rect a { .paint.color = fg .place.scale = (2, 1) }\n", {}},
+        {"枚举收对词", "rect a { .paint.color = fg .stack.visible = on }\n", {}},
+        {"枚举收错词", "rect a { .paint.color = fg .stack.visible = left }\n",
+         {{Severity::Error, "不认识的值 left"}}},
+        {"cap 收 round", "line l { .paint.color = fg .paint.cap = round }\n", {}},
+        {"line 不给渐变", "line l { .paint.color = fg .paint.color2 = bg .paint.gradient = linear }\n",
+         {{Severity::Error, "不认识的属性 .paint.color2"}, {Severity::Error, "不认识的属性 .paint.gradient"}}},
+        {"points 与 point 互斥",
+         "path p { .points = [ (0, 0), (1, 1) ] .count = 3 .point = (0, 0) .paint.stroke = fg }\n",
+         {{Severity::Error, "互斥"}}},
+        {"point 缺 count", "path p { .point = (0, 0) .paint.stroke = fg }\n",
+         {{Severity::Error, "要配 .count"}}},
+        {"count 缺 point", "path p { .count = 3 .paint.stroke = fg }\n",
+         {{Severity::Error, "要配 .point"}}},
+        {"i 只在 point 里", "rect a { .place.size = (i, 10) .paint.color = fg }\n",
+         {{Severity::Error, "只在 .point 的值里有意义"}}},
+        {"字符串属性收数字", "text t { .text = 5 }\n", {{Severity::Error, "要字符串"}}},
+        {"align 收 left", "text t { .text = \"x\" .type.align = left }\n", {}},
+        {"align 收错词", "text t { .text = \"x\" .type.align = middle }\n",
+         {{Severity::Error, "不认识的值 middle"}}},
+        {"points 收列表", "path p { .paint.color = fg .points = [(0, 0), (1, 1)] }\n", {}},
+        {"points 收单个向量", "path p { .paint.color = fg .points = (0, 0) }\n",
+         {{Severity::Error, "要向量列表"}}},
+        {"points 列表里混数字", "path p { .paint.color = fg .points = [(0, 0), 1] }\n",
+         {{Severity::Error, "每一项要是向量"}}},
+        {"布尔不是属性类型", "rect a { .paint.color = fg .stack.visible = 1 < 2 }\n",
+         {{Severity::Error, "布尔不是属性类型"}}},
+        {"枚举表里混错词", "rect a { .paint.color = fg .stack.visible = { @0 off; @1 yes; } }\n",
+         {{Severity::Error, "不认识的值 yes"}}},
+        {"颜色表用角色", "rect a { .paint.color = { @0 bg; @1 fg; } }\n", {}},
+        {"数字表正常", "rect a { .paint.color = fg .stack.alpha = { @0 0; @1 1; } }\n", {}},
+        {"渐变收枚举", "rect a { .paint.color = fg .paint.color2 = bg .paint.gradient = radial .paint.gradientCenter = (0.5, 0.5) .paint.gradientRadius = 0.5 }\n", {}},
+        {"color2 没有模式", "rect a { .paint.color = fg .paint.color2 = bg }\n",
+         {{Severity::Error, "给了 paint.color2 却没有渐变"}}},
+        {"线性没几何", "rect a { .paint.color = fg .paint.color2 = bg .paint.gradient = linear }\n",
+         {{Severity::Error, "要 paint.gradientFrom"}}},
+        {"径向没几何", "rect a { .paint.color = fg .paint.color2 = bg .paint.gradient = radial }\n",
+         {{Severity::Error, "要 paint.gradientCenter"}}},
+        {"纯色给渐变几何", "rect a { .paint.color = fg .paint.gradientFrom = (0, 0) }\n",
+         {{Severity::Error, "没有渐变却给了渐变几何属性"}}},
+        {"渐变收数字", "rect a { .paint.color = fg .paint.gradient = 3 }\n",
+         {{Severity::Error, "要枚举"}}},
+    };
+    for (const Case& c : valueTypeCases) runCase(c);
+
+    checkEvalSection();
+    checkSceneEvalSection();
+
+    std::printf("\n== §5.1 分组规则审计 ==\n");
+    checkGroupingAudit();
+
+    std::printf("\n%s：%d 个检查，%d 个失败\n", gFailures == 0 ? "PASS" : "FAIL", gCases,
+                gFailures);
+    return gFailures == 0 ? 0 : 1;
+}
+
+}  // namespace v1
+}  // namespace mf

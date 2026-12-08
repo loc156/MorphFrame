@@ -1,0 +1,2 @@
+# expect: dash 列表里每一项要是数
+line l { .place.from = (0, 0) .place.to = (9, 0) .paint.color = fg .paint.dash = [ (1, 2), 2 ] }

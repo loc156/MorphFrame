@@ -1,0 +1,2 @@
+# expect: 不认识的名字 rounded
+line l { .paint.color = fg .paint.cap = rounded }

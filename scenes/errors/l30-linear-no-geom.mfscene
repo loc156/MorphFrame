@@ -1,0 +1,2 @@
+# expect: linear 渐变要 pai
+rect a { .place.size = (5, 5) .paint.color = fg .paint.color2 = bg .paint.gradient = linear }

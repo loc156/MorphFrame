@@ -1,0 +1,5 @@
+# expect: 同一个节点里 .stack.
+rect a {
+  .stack.z = 0
+  .stack.z = 1
+}

@@ -1,0 +1,32 @@
+global { .canvas = (960, 540) .duration = 2 }
+group stage {
+  .place.at = (480, 270)
+  .stack.alpha = { @0 0; @0.4 1 easeOut; }
+  text title {
+    .place.at = (0, -170)
+    .type.fontSize = 46
+    .type.lineHeight = 1.5
+    .type.align = center
+    .text = "v1 text 第一版"
+    .paint.color = fg
+  }
+  text sub {
+    .place.at = (0, -100)
+    .type.fontSize = 22
+    .type.font = mono
+    .type.align = center
+    .format = "t = {t:.2f}s / frame {frame}"
+    .paint.color = fgDim
+  }
+  rect line2 { .place.size = (420, 2) .place.pivot = (210, 1) .paint.color = accent .stack.z = 1 }
+  text multi {
+    .place.at = (-200, 40)
+    .place.size = (400, 120)
+    .type.fontSize = 24
+    .type.lineHeight = 1.6
+    .type.valign = middle
+    .text = "第一行\n第二行 lorem\n第三行"
+    .paint.color = fg
+    .stack.z = 2
+  }
+}

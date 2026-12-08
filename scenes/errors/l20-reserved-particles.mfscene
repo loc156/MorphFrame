@@ -1,0 +1,2 @@
+# expect: 节点类型 particles
+particles p { .count = 3 }

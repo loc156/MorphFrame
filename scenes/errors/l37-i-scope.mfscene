@@ -1,0 +1,2 @@
+# expect: "i" 只在 .point 
+rect a { .place.size = (i, 10) .paint.color = fg }

@@ -1,0 +1,4 @@
+# expect: 只有一个关键帧的表等于常量 
+rect a {
+  .stack.alpha = { @0 1; }
+}

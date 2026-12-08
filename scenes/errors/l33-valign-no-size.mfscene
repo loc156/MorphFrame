@@ -1,0 +1,2 @@
+# expect: type.valign 没有
+text t { .text = "a" .paint.color = fg .type.valign = middle }

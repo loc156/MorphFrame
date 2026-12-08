@@ -1,0 +1,2 @@
+# expect: .point 要配 .cou
+path p { .point = (0, 0) .paint.stroke = fg }

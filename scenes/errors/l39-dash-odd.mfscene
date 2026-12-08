@@ -1,0 +1,2 @@
+# expect: dash 图案要有偶数个长度
+line l { .place.from = (0, 0) .place.to = (9, 0) .paint.color = fg .paint.dash = [ 3, 2, 1 ] }

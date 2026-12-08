@@ -1,0 +1,2 @@
+# expect: 属性 .place.size
+rect a { .place.size = 10 .paint.color = fg }

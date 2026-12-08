@@ -1,0 +1,4 @@
+# expect: 帧表里每一项都要以 ; 结尾
+rect a {
+  .stack.alpha = { @0 0; @1 1 }
+}

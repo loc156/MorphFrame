@@ -1,0 +1,4 @@
+# expect: global 里只能写属性（
+global {
+  rect a { }
+}

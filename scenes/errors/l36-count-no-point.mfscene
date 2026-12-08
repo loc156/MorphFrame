@@ -1,0 +1,2 @@
+# expect: .count 要配 .poi
+path p { .count = 3 .paint.stroke = fg }

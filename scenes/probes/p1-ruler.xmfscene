@@ -1,0 +1,51 @@
+# ===========================================================================
+# probes/p1-ruler.xmfscene —— P1 刻度尺：9 根刻度 + 9 个数字 + 3~5 的尺寸线
+# ===========================================================================
+# 这个探针的原始痛点是「9 个数字抄了 9 遍」，2026-12 已解决，但**不是**用循环：
+#   · `ticks` 是封闭节点，它自己知道每根刻度在哪 → 数字本来该由它一起画。
+#     现在写 `.labels: on`，一条语句出 9 根刻度 + 9 个数字（`out\verify\p1-before.xmfscene`
+#     是改之前的版本：9 行 `text` + 一个只管淡入的 group，可以对着看）。
+#     差别只剩淡入起点：数字现在跟着 `ticks` 的 alpha 走（0.9s 起），以前是 1.2s 起。
+#   · 数字贴刻度**不用猜宽度**：`ticks` 内部走 `textAnchored` 自动量宽（和 `dim` 同一条路）。
+#   · `label-gap: -12` = 数字放在尺子**上方**（负数翻到刻度另一侧）。
+#   · `dim` 一行出引线 + 端刻度 + 自动量宽的标签。
+#
+# 还留着的（都不是硬伤）：
+#   · `ticks` 没有 `.progress`：尺子本体是 line，能拿 `.to` 表达式真长出来，但刻度和数字
+#     只能整条 alpha 淡入 —— 两种出场方式对不上。
+#   · 想让数字**依次**亮起来做不到（一个节点、一条 alpha）；真要错峰得等 `repeat` + 常量时间。
+#   · 想让 3~5 那段换强调色：颜色能做轨道，但阈值时间得自己解（P3 已经示范怎么解）。
+#
+# 跑法：MorphFrame.exe scenes\probes\p1-ruler.xmfscene --theme paper --frame 240 -o out\verify\p1.png
+# ===========================================================================
+
+.duration: 6
+.canvas: (1920, 1080)
+
+grid paper at (120, 60) size (1680, 900) step 48 color inkDim alpha 0.03
+text title at (240, 140) size (1400, 70) text "刻度尺：0 ~ 8" font-size 52 color ink
+text sub at (240, 214) size (1400, 32) text "大刻度 1 单位（170 px）· 小刻度 0.5 单位 · 3~5 用尺寸线标出" font-size 24 color inkDim
+
+# 3~5 的色带 + 尺子本体（`to` 用表达式长出来）
+rect band at (750, 440) size (340, 120) fill accent alpha 0.06
+line ruler from (240, 560) to = (240 + 1360 * clamp(t / 1.4, 0, 1), 560) width heavy color ink
+
+# 刻度 + 数字：一条语句 9 根刻度、9 个数字；再来一条补 8 根半单位（不出数字）
+ticks major at (240, 560) axis x count 9 step 170 length 20 width body color ink {
+  .tick-labels:       on
+  .tick-gap:    -12
+  .tick-size:   26
+  .tick-color:  ink
+  .alpha:        0 -> 1 @0.9 over 0.7
+}
+ticks minor at (240, 560) axis x count 17 step 85 length 10 width hair color inkDim alpha 0.8
+
+# 3~5：一条 dim（引线 + 端刻度 + 自动量宽的标签）
+dim span from (750, 560) to (1090, 560) gap 96 label "2 单位" label-gap 22 label-size 22 color accent {
+  .alpha: 0 -> 1 @2.8 over 0.9 ease-out
+}
+
+math eq at (920, 730) formula "5 - 3 = 2" font-size 30 color inkDim anchor center-top
+
+text cap at (240, 880) size (1400, 40) text "被标注的区间：3 ~ 5，两单位。每一大格 = 1，每一小格 = 0.5。" font-size 22 color inkDim
+text foot at (240, 968) format "frame {frame:04d}   t {t:.2f}s" font-size 16 font mono color inkDim

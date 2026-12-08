@@ -1,0 +1,164 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{6966c581-a8ed-48b5-ad0e-3e94c9c78eb6}</ProjectGuid>
+    <RootNamespace>MorphFrame</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <OutDir>$(ProjectDir)out\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <OutDir>$(ProjectDir)out\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+
+  <PropertyGroup Label="UserMacros" />
+
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <FloatingPointModel>Precise</FloatingPointModel>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <FloatingPointModel>Precise</FloatingPointModel>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\cli.cpp" />
+    <ClCompile Include="src\commands.cpp" />
+    <ClCompile Include="src\editor.cpp" />
+    <ClCompile Include="src\editor_views.cpp" />
+    <ClCompile Include="src\export_mf.cpp" />
+    <ClCompile Include="src\player.cpp" />
+    <ClCompile Include="src\poster.cpp" />
+    <ClCompile Include="src\testcard.cpp" />
+    <ClCompile Include="src\theme.cpp" />
+    <ClCompile Include="src\render\image_io.cpp" />
+    <ClCompile Include="src\render\renderer_d2d.cpp" />
+    <ClCompile Include="src\render\dc_canvas.cpp" />
+    <ClCompile Include="src\scene\scene_eval.cpp" />
+    <ClCompile Include="src\scene\scene_expr.cpp" />
+    <ClCompile Include="src\scene\scene_formula.cpp" />
+    <ClCompile Include="src\scene\scene_lexer.cpp" />
+    <ClCompile Include="src\scene\scene_parser.cpp" />
+    <ClCompile Include="src\scene\v1\v1_ast.cpp" />
+    <ClCompile Include="src\scene\v1\v1_dump.cpp" />
+    <ClCompile Include="src\scene\v1\v1_link.cpp" />
+    <ClCompile Include="src\scene\v1\v1_selftest.cpp" />
+    <ClCompile Include="src\scene\v1\v1_lexer.cpp" />
+    <ClCompile Include="src\scene\v1\v1_value.cpp" />
+    <ClCompile Include="src\scene\v1\v1_eval.cpp" />
+    <ClCompile Include="src\scene\v1\v1_table.cpp" />
+    <ClCompile Include="src\scene\v1\v1_types.cpp" />
+    <ClCompile Include="src\scene\v1\v1_scene.cpp" />
+    <ClCompile Include="src\scene\v1\v1_path.cpp" />
+    <ClCompile Include="src\scene\v1\v1_parser.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\cli.hpp" />
+    <ClInclude Include="src\commands.hpp" />
+    <ClInclude Include="src\editor.hpp" />
+    <ClInclude Include="src\editor_internal.hpp" />
+    <ClInclude Include="src\export_mf.hpp" />
+    <ClInclude Include="src\player.hpp" />
+    <ClInclude Include="src\poster.hpp" />
+    <ClInclude Include="src\scene\scene_eval.hpp" />
+    <ClInclude Include="src\scene\scene_expr.hpp" />
+    <ClInclude Include="src\scene\scene_formula.hpp" />
+    <ClInclude Include="src\scene\scene_lexer.hpp" />
+    <ClInclude Include="src\scene\scene_parser.hpp" />
+    <ClInclude Include="src\scene\scene_types.hpp" />
+    <ClInclude Include="src\scene\v1\v1_ast.hpp" />
+    <ClInclude Include="src\scene\v1\v1_dump.hpp" />
+    <ClInclude Include="src\scene\v1\v1_lexer.hpp" />
+    <ClInclude Include="src\scene\v1\v1_value.hpp" />
+    <ClInclude Include="src\scene\v1\v1_eval.hpp" />
+    <ClInclude Include="src\scene\v1\v1_table.hpp" />
+    <ClInclude Include="src\scene\v1\v1_types.hpp" />
+    <ClInclude Include="src\scene\v1\v1_scene.hpp" />
+    <ClInclude Include="src\scene\v1\v1_path.hpp" />
+    <ClInclude Include="src\scene\v1\v1_link.hpp" />
+    <ClInclude Include="src\scene\v1\v1_selftest.hpp" />
+    <ClInclude Include="src\scene\v1\v1_parser.hpp" />
+    <ClInclude Include="src\testcard.hpp" />
+    <ClInclude Include="src\text_util.hpp" />
+    <ClInclude Include="src\theme.hpp" />
+    <ClInclude Include="src\render\draw_list.hpp" />
+    <ClInclude Include="src\render\dc_canvas.hpp" />
+    <ClInclude Include="src\render\image_io.hpp" />
+    <ClInclude Include="src\render\renderer_d2d.hpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

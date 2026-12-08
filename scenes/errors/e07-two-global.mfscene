@@ -1,0 +1,3 @@
+# expect: global 只能有一个（前
+global { }
+global { }

@@ -1,0 +1,212 @@
+# ===========================================================================
+# scenes/tangent.mfscene —— 割线 → 切线：f(x)=¼x²，在 x=2 处求导
+# ===========================================================================
+#
+# 一支 20 秒的科普短片（1080p / 60fps）。讲一件事：
+#   两点之间的割线斜率，当两点的距离 h → 0 时收敛到切线斜率，那就是导数。
+#
+# 为什么这个例子值得用现有语法写一遍：
+#   · 曲线、点、割线、虚线三角形、读数、结论 —— 全是「属性驱动的图」；
+#   · 没有任何一步需要跨帧状态，所以拖进度条能直接看任意时刻；
+#   · 它暴露了现有语言的短板（写完这支片子得到的真实清单，按难受程度排）：
+#       1. **没有 let / 节点引用**：下面那个 K = clamp((t-8)/6.5,0,1) 仍在多处重复，
+#          改一个时间点要改好几行 —— 这是现阶段最痛的一条。
+#       2. ~~没有文字量测~~ → 已解决：`text` 省略 `size` 就按实测宽高画，配 `anchor`。
+#       3. ~~没有标注节点~~ → 已解决：`dim` 画 h / Δy，`angle` 画角弧。
+#       4. 向量表达式不能换行（`.to: = (...)` 一行 200 字符）。
+#       5. `ticks` 是从 `at` 沿轴**正方向**排的：y 轴刻度要从上端点开始放，
+#          否则会排到画面外面去（第一次只有一根孤零零的刻度掉在页脚区）。
+#       6. `dim` 在 h 很小的时候会把标签挤到点上 —— 这支片子用「13.6 秒起淡出」绕开，
+#          但「标注在退化情形下自动避让」还没有（需要文字量测 + 碰撞判断）。
+#
+# 坐标系统（全部手算成常量，文件里只留必要的那一段表达式）：
+#   原点 O=(360,900)，比例 120 px/单位 —— x、y 同比例，所以画出来的斜率就是真斜率。
+#   f(x)=¼x² → 屏幕 y = 900 - 30·x²
+#   x₀=2  →  A=(600, 780)
+#   B = (x₀+h, f(x₀+h))，h 从 2.2 收到 0.12
+#        Xb = 864 - 249.6·K
+#        Yb = 900 - 30·(4.2 - 2.08·K)²
+#     其中 K = clamp((t-8)/6.5, 0, 1) —— **就是这一段在六处重复**
+#   割线斜率 = 1 + h/4 = 1.55 - 0.52·K → 收敛到 1 = f′(2)
+#
+# 跑法：
+#   MorphFrame.exe scenes\tangent.mfscene --play
+#   MorphFrame.exe scenes\tangent.mfscene --theme paper --frames 1200 -o out\tangent.mp4
+# ===========================================================================
+
+.duration: 20
+.canvas: (1920, 1080)
+
+# ---- 局部名字（.xmfscene 的 let：加载期展开，运行时零改动）----
+# 没有它，下面同一个 clamp 要抄七遍，最长的一行 204 字符。
+# 注意：let 只能引用**前面**定义的 let；表达式里用它们要写 = 。
+let K  = clamp((t - 8) / 6.5, 0, 1)
+let m  = 1.55 - 0.52 * K
+let xb = 864 - 249.6 * K
+let yb = 900 - 30 * pow(4.2 - 2.08 * K, 2)
+
+
+# ---- 纸张：全局极淡方格 ----
+grid paper at (120, 60) size (1680, 900) {
+  .step:  48
+  .color: inkDim
+  .alpha: 0.03
+}
+
+
+# ---- 标题 ----
+text title at (120, 62) size (1100, 76) text "割线 → 切线" font-size 58 color ink {
+  .alpha: 0 -> 1 @0 over 0.8
+}
+
+text subtitle at (120, 148) size (1100, 34) text "导数：割线斜率，在两点无限靠近时的极限" font-size 24 color inkDim {
+  .alpha: 0 -> 1 @0.5 over 0.9
+}
+
+
+# ---- 坐标系 ----
+grid plot-grid at (300, 300) size (660, 600) {
+  .step:  60
+  .color: inkDim
+  .alpha: 0.07
+}
+
+line axis-x from (288, 900) to (968, 900) width hair color inkDim {
+  .alpha: 0 -> 1 @1 over 0.8
+}
+line axis-y from (360, 912) to (360, 294) width hair color inkDim {
+  .alpha: 0 -> 1 @1 over 0.8
+}
+
+ticks x-ticks at (360, 900) axis x count 6 step 120 length 8 width hair color inkDim {
+  .alpha: 0 -> 0.7 @1 over 0.8
+}
+# 注意：ticks 是**从 at 沿轴正方向排**的，所以 y 轴刻度要从上端点开始排，
+# 不然会排到画面外面去（第一次写的时候就踩了，只有孤零零一根刻度掉在页脚区）。
+ticks y-ticks at (360, 300) axis y count 6 step 120 length 8 width hair color inkDim {
+  .alpha: 0 -> 0.7 @1 over 0.8
+}
+
+text axis-label-x at (976, 880) size (40, 30) text "x" font-size 22 color inkDim
+text axis-label-y at (326, 286) size (40, 30) text "y" font-size 22 color inkDim
+text tick-2 at (588, 908) size (24, 24) text "2" font-size 18 color inkDim align center
+
+
+# ---- 曲线：u 从 -0.5 扫到 4.6（x 轴方向），progress 让它长出来 ----
+# 曲线用 ink（中性），把两个强调色留给割线和切线 —— 这支片子的主角是那两条线。
+curve f at (0, 0) {
+  .x:       = 300 + 612 * u
+  .y:       = 900 - 30 * pow(-0.5 + 5.1 * u, 2)
+  .samples: 240
+  .color:   ink
+  .width:   body
+  .alpha:   0.9
+  .progress: 0 -> 1 @2.4 over 3.0 ease-out
+}
+
+
+# ---- 切线：y = x - 1，先画好但不显形，最后才亮 ----
+line tangent from (520, 860) to (880, 500) width body color accent2 {
+  .alpha: 0 -> 0.9 @14.6 over 1.2 ease-out
+}
+
+text tangent-label at (890, 482) size (200, 30) text "切线" font-size 22 color accent2 {
+  .alpha: 0 -> 1 @15.0 over 1.0
+}
+
+
+# ---- 割线：**整条穿过 A 的直线**，方向 (1, -斜率) ----
+# 只画 A→B 那一小段的话，h 收到 0.12 时它只剩 14 px，观众根本看不见割线怎么变成切线。
+# 所以画整条：A 左右各延伸一段，斜率 m = 1.55 - 0.52·K。
+# h→0 时这条线会自己转到切线上（两者都过 A，斜率都趋近 1）。
+line secant {
+  .from:  = (540, 780 + 60 * m)
+  .to:    = (840, 780 - 240 * m)
+  .width: body
+  .color: accent
+  .alpha: 0 -> 1 @6.0 over 0.8
+}
+
+
+# ---- 三角形：Δx（尺寸线 h）与 Δy ----
+# 这两条现在是 `dim` 节点：尺寸线 + 端刻度 + 自动量宽的居中标签。
+# 以前是「虚线 + 一个手放位置的 h」，标签宽度靠猜，h 收到底时会压在点上。
+#
+# h 收到很小的时候，这两条标注本身就没有信息量了（尺寸线只剩十几像素，
+# 标签会压到点上），所以让它们在 13.6→14.4 秒淡出 —— 数字在右边面板里继续走。
+dim hdim from (600, 780) to = (xb, 780) label "h" label-gap 16 color inkDim {
+  .alpha: = 0.85 * clamp((t - 6.4) / 0.8, 0, 1) * clamp((14.4 - t) / 0.8, 0, 1)
+  .tick-length:  10
+}
+
+dim vdim from = (xb, 780) to = (xb, yb) gap 34 label "Δy" color inkDim {
+  .alpha: = 0.85 * clamp((t - 6.4) / 0.8, 0, 1) * clamp((14.4 - t) / 0.8, 0, 1)
+  .tick-length:  10
+  .label-gap: 12
+}
+
+
+# ---- 两个点 ----
+# 标签现在**没有 size**：后端按实测文字宽度画，`anchor` 说「右中 / 左中」贴着点。
+# 以前是「给个 200px 的盒子 + align right 去猜」，改了三次坐标才不叠。
+group point-a at (600, 780) {
+  .alpha: 0 -> 1 @5.2 over 0.7
+  ellipse dot-a at (-9, -9) size (18, 18) fill accent2
+  ellipse hole-a at (-4, -4) size (8, 8) fill bg
+  text name-a at (-20, 0) text "A(2, 1)" font-size 22 font mono color ink align right anchor right-middle
+}
+
+group point-b at = (xb, yb) {
+  .alpha: 0 -> 1 @5.8 over 0.7
+  ellipse dot-b at (-9, -9) size (18, 18) fill accent
+  ellipse hole-b at (-4, -4) size (8, 8) fill bg
+  text name-b at (14, -18) text "B" font-size 22 font mono color ink anchor left-middle
+}
+
+
+# ---- 右上角：函数与导数 ----
+# 这两行现在是 `math` 节点：真分数（上下叠 + 横线），变量排斜体、数字正体，
+# 运算符两侧自动留空。语法是**函数调用式**（`frac(a, b)`），不是反斜杠命令。
+math fn-label at (1180, 108) formula "f(x) = frac(x^2, 4)" font-size 32 color ink
+math fp-label at (1180, 190) formula "f′(x) = frac(x, 2)" font-size 26 color inkDim
+
+
+# ---- 读数面板 ----
+roundrect panel at (1180, 260) size (620, 430) radius 14 fill surface
+
+text row1-label at (1212, 292) size (500, 26) text "割线斜率   Δy / Δx" font-size 18 color inkDim
+text row1-value at (1212, 318) size (560, 64) format "{v:.3f}" font-size 48 font mono color ink {
+  # 1 + h/4，把 H 展开成 t 的式子：1.55 - 0.52·K
+  .value: = m
+}
+
+line rule1 from (1212, 400) to (1768, 400) width hair color inkDim {
+  .alpha: 0.25
+}
+
+text row2-label at (1212, 424) size (500, 26) text "两点水平距离   h" font-size 18 color inkDim
+text row2-value at (1212, 450) size (560, 56) format "{v:.2f}" font-size 40 font mono color ink {
+  .value: = 2.2 - 2.08 * K
+}
+
+line rule2 from (1212, 524) to (1768, 524) width hair color inkDim {
+  .alpha: 0.25
+}
+
+text row3-label at (1212, 548) size (500, 26) text "切线斜率   f′(2)" font-size 18 color inkDim
+text row3-value at (1212, 574) size (560, 56) text "1.000" font-size 40 font mono color ink {
+  .alpha: 0 -> 1 @14.8 over 1.0
+}
+
+
+# ---- 结论 / 页脚 ----
+text conclusion at (1180, 742) size (620, 90) text "h → 0 时，割线趋于切线；斜率趋于 f′(2) = 1" font-size 24 color ink {
+  .alpha: 0 -> 1 @16.2 over 1.4 ease-out
+}
+
+line footer-rule from (120, 952) to (1800, 952) width hair color inkDim {
+  .alpha: 0.28
+}
+
+text footer-note at (120, 968) size (1100, 26) text "MorphFrame · 一支用 .mfscene 写的数学短片" font-size 16 color inkDim
+text footer-meta at (1560, 968) size (240, 26) format "frame {frame:04d}   t {t:.2f}s" font-size 16 font mono color inkDim align right

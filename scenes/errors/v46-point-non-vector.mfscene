@@ -1,0 +1,2 @@
+# expect: .point 的值要是向量（
+path p { .count = 3 .point = i .paint.stroke = fg }

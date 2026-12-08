@@ -1,0 +1,74 @@
+# ===========================================================================
+# 求值层第四片：填充渐变（附录 A·A2）
+#
+#   MorphFrame.exe scenes\v1\slice-gradient.mfscene --v1 --still 0.6 --theme deep -o out\v1\grad.png
+#
+# 三件事：linear 用 object 单位（单位空间映射到盒子）、radial 在非方盒上拉成椭圆、
+# 以及 user 单位（几何就是局部像素）。描边永远是纯色（A2）。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 2
+}
+
+group stage {
+  .place.at = (480, 270)
+  .stack.alpha = { @0 0; @0.5 1 easeOut; }
+
+  # 1) linear + object：从 (0,0) 到 (1,1)，非方盒里自然是对角
+  rect bar1 {
+    .place.at = (-390, -210)
+    .place.size = (760, 90)
+    .radius = 12
+    .paint.color = accent
+    .paint.color2 = accent2
+    .paint.gradient = linear
+    .paint.gradientFrom = (0, 0)
+    .paint.gradientTo = (1, 0)
+    .paint.stroke = bgAlt
+    .paint.width = 2
+    .stack.z = 1
+  }
+
+  # 2) radial + object：盒子 600x220 不是方的，圆被拉成椭圆（A2 说这是期望行为）
+  ellipse halo {
+    .place.at = (-120, 40)
+    .place.size = (280, 180)
+    .paint.color = accent2
+    .paint.color2 = bg
+    .paint.gradient = radial
+    .paint.gradientCenter = (0.5, 0.5)
+    .paint.gradientRadius = 0.5
+    .stack.z = 2
+  }
+
+  # 3) path 的 radial 渐变：包围盒来自采样顶点（A2）
+  path blob {
+    .place.at = (240, 40)
+    .points = [ (0, -80), (90, -20), (70, 70), (-50, 80), (-90, 0) ]
+    .closed = on
+    .smooth = on
+    .paint.color = accent
+    .paint.color2 = bgAlt
+    .paint.gradient = radial
+    .paint.gradientCenter = (0.35, 0.3)
+    .paint.gradientRadius = 0.9
+    .paint.stroke = fgDim
+    .paint.width = 2
+    .stack.z = 3
+  }
+
+  # 4) user 单位：几何直接是局部像素，和盒子大小无关
+  rect bar2 {
+    .place.at = (-390, 150)
+    .place.size = (760, 40)
+    .paint.color = bgAlt
+    .paint.color2 = fgDim
+    .paint.gradient = linear
+    .paint.gradientFrom = (0, 0)
+    .paint.gradientTo = (760, 0)
+    .paint.gradientUnits = user
+    .stack.z = 1
+  }
+}

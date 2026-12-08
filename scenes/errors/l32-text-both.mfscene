@@ -1,0 +1,2 @@
+# expect: text 与 format 
+text t { .text = "a" .format = "b" .paint.color = fg }

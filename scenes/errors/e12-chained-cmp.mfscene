@@ -1,0 +1,4 @@
+# expect: 比较不能连写（a < b <
+rect a {
+  .stack.alpha = 1 < 2 < 3
+}

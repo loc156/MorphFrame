@@ -1,0 +1,4 @@
+# expect: 空帧表不是值（要么写常量，要
+rect a {
+  .stack.alpha = { }
+}

@@ -1,0 +1,2 @@
+# expect: "len" 只在 path 
+rect a { .place.size = (len, 10) .paint.color = fg }

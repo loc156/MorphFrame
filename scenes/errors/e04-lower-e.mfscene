@@ -1,0 +1,4 @@
+# expect: 指数要用大写 E（写 1E-
+rect a {
+  .place.size = (1e-6, 2)
+}

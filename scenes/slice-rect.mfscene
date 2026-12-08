@@ -1,0 +1,52 @@
+# ===========================================================================
+# v1 求值层的竖向切片：只有 global / group / rect
+#
+# 跑：
+#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --still 0.6 -o out\v1-slice.png
+#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --check
+#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --scrub-check 8
+#
+# 这份文件故意只用这一片支持的东西；text / path / 渐变会报"未实现"，不静默忽略。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 2
+}
+
+# 舞台：整组淡入。`pivot = (0,0)` 让组的原点落在 at 上（§10）
+group stage {
+  .place.at = (480, 270)
+  .stack.alpha = { @0 0; @0.6 1 easeOut; }
+
+  # 底板：绕中心转正，带圆角和描边（一条指令同时有 fill 和 stroke，后端先填后描）
+  rect back {
+    .place.size = (520, 300)
+    .place.pivot = (260, 150)
+    .place.rot = { @0 -0.18; @1.2 0 easeOut; }
+    .radius = 28
+    .paint.color = bgAlt
+    .paint.stroke = fgDim
+    .paint.width = 2
+  }
+
+  # 点：从左跑到右，用表达式（cur 是它自己的进度）
+  rect dot {
+    .place.at = (-180 + 360 * smoothstep(0, 1, clamp(t / 1.2, 0, 1)), 0)
+    .place.size = (56, 56)
+    .place.pivot = (28, 28)
+    .radius = 28
+    .paint.color = accent
+    .stack.z = 2
+  }
+
+  # 参考线：z 比点小，所以压在点下面；alpha 也走轨道
+  rect rail {
+    .place.at = (0, 0)
+    .place.size = (380, 2)
+    .place.pivot = (190, 1)
+    .paint.color = fgDim
+    .stack.alpha = { @0 0; @0.4 1; }
+    .stack.z = 1
+  }
+}

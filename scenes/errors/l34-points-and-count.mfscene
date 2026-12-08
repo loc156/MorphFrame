@@ -1,0 +1,2 @@
+# expect: points 与 count
+path p { .points = [ (0, 0), (1, 1) ] .count = 3 .point = (0, 0) .paint.stroke = fg }

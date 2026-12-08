@@ -1,0 +1,2 @@
+# expect: 不认识的属性 .paint.
+text t { .text = "a" .paint.color = fg .paint.stroke = fg }

@@ -1,0 +1,62 @@
+# ===========================================================================
+# probes/p3-threshold.xmfscene —— P3 阈值：h < 0.3 时整块变红、文案也换
+# ===========================================================================
+# 这个探针的原始痛点（2026-12 第一轮，已经解决）：
+#  1. 换色/换文案本来就是原生的：颜色能做轨道（`ink -> accent @T over 0`）、文字能做
+#     阶梯轨道（`.text { "…" @0  "…" @T }`）、`over 0` 是真瞬间切换。
+#     当时探针文档猜的「两份副本 + 互补 alpha」是错的方向。
+#  2. 真正痛的是 T = 5.415：它是**解方程解出来的**（2.2(1-u)² = 0.3 → u = 0.63073
+#     → t = 1 + 7u），而且要在 4 条轨道里抄 4 遍。改 2.2 或 7 时 4 处静默错位。
+#  3. **已解决**：时间位置现在收常量表达式（加载期折叠），所以推导式直接写在 `let` 里：
+#         let t1 = 1 + 7 * (1 - sqrt(0.3 / 2.2))
+#     四条轨道全写 `@t1`，改阈值/改时长它自己跟着变。画面与手写 5.415 的版本逐像素相同。
+#  4. 还剩下的（不是硬伤）：如果 h(t) 换成别的形状，`t1` 的代数要跟着改 —— 那是 `pick`
+#     要解决的耦合，等有了再回来简化这个文件。
+#
+# 跑法：MorphFrame.exe scenes\probes\p3-threshold.xmfscene --theme paper --frame 330 -o out\verify\p3.png
+# ===========================================================================
+
+.duration: 8
+.canvas: (1920, 1080)
+
+# 阈值时刻：h(t) = 2.2·(1 − u)²，令 h = 0.3 解出 u，再换成秒。推导留在文件里。
+let t1 = 1 + 7 * (1 - sqrt(0.3 / 2.2))
+
+grid paper at (120, 60) size (1680, 900) step 48 color inkDim alpha 0.03
+text title at (240, 140) size (1400, 70) text "阈值：h 什么时候小到看不出来" font-size 52 color ink
+text sub at (240, 214) size (1500, 32) text "h(t) = 2.2·(1 − u)²，u = clamp((t−1)/7)：8 秒里从 2.2 收到 0" font-size 24 color inkDim
+
+line axis-x from (360, 860) to (1740, 860) width hair color inkDim
+line axis-y from (360, 880) to (360, 400) width hair color inkDim
+
+# ---- 读数：数值是表达式，颜色是推导出来的时间点 ----
+text readout at (1420, 260) size (300, 90) format "h = {v:.2f}" font-size 56 font mono align right {
+  .value: = 2.2 * pow(1 - clamp((t - 1) / 7, 0, 1), 2)
+  .color: ink -> accent @t1 over 0
+}
+
+# ---- 曲线：整条一起换色（这就是「整块变红」）----
+curve h-curve at (0, 0) {
+  .x:      = 360 + 1360 * u
+  .y:      = 860 - 440 * pow(1 - clamp((8 * u - 1) / 7, 0, 1), 2)
+  .cursor: = t / 8
+  .color:  ink -> accent @t1 over 0
+}
+
+# ---- 阈值线：被越过时自己亮起来（同一个时间点）----
+line th from (360, 800) to (1720, 800) width hair dash (8, 8) {
+  .color: inkDim -> accent @t1 over 0
+}
+text th-label at (1730, 800) text "h = 0.30" font-size 20 font mono color inkDim anchor left-middle
+text ax-t at (1720, 880) text "t / s" font-size 20 font mono color inkDim anchor right-top
+text ax-h at (350, 420) text "h" font-size 20 font mono color inkDim anchor right-middle
+
+# ---- 状态：内容阶梯，跟着同一个时间点换 ----
+text status at (360, 900) size (1360, 60) font-size 30 color ink {
+  .text {
+    "h 还很大：割线和切线一眼就能分开" @0
+    "h < 0.30：肉眼已经很难分开，只剩右边读数还在动" @t1
+  }
+}
+
+text foot at (240, 1000) format "frame {frame:04d}   t {t:.2f}s" font-size 16 font mono color inkDim

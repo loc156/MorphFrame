@@ -1,0 +1,81 @@
+# ===========================================================================
+# 弧长联动（§13.11）与颜色分量（§13.13）
+#
+#   MorphFrame.exe scenes\slice-arc.mfscene --still 1.2 --theme deep -o out\v1\arc.png
+#
+# 三件事：
+#   1) `.paint.dashOffset = head` —— 虚线相位跟着**已经画出来的那段弧长**走，像沿途滚动；
+#   2) `.paint.dash = (len/80, len/80)` —— 图案按弧长等分，换画布尺寸也不变形；
+#   3) `.r` 取分量 —— 尺寸和透明度直接由主题色的通道算出来，不用手写常量。
+#
+# `len` / `head` 是**这条路径自己的**几何量：len = 裁剪前总弧长，head = len × progress。
+# 它们只在 path / line 的属性值里可见（写别处会被链接层拦住）。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 3
+}
+
+group stage {
+  .place.at = (480, 270)
+
+  # 1) 生长的虚线 + 滚动的相位
+  path grow {
+    .place.at = (-400, -170)
+    .points = [ (0, 0), (150, -60), (300, 40), (450, -30), (600, 20), (780, 0) ]
+    .smooth = on
+    .paint.progress = { @0 0; @2.6 1 linear; }
+    .paint.stroke = accent
+    .paint.width = 6
+    .paint.dash = (14, 10)
+    .paint.dashOffset = head
+    .paint.cap = round
+    .paint.arrow = end
+    .paint.arrowSize = 4
+    .stack.z = 3
+  }
+
+  # 2) 按弧长等分的刻度：80 段，长短不随画布尺寸变
+  path ruler {
+    .place.at = (-400, 70)
+    .points = [ (0, 0), (780, 0) ]
+    .paint.stroke = fgDim
+    .paint.width = 2
+    .paint.dash = (len / 160, len / 160)
+    .stack.z = 1
+  }
+
+  # 2b) 多段图案（§13.10）：点划线，长度表是常量，相位照样可以动
+  path dashdot {
+    .place.at = (-400, 100)
+    .points = [ (0, 0), (780, 0) ]
+    .paint.stroke = accent2
+    .paint.width = 4
+    .paint.dash = [ 26, 10, 6, 10 ]
+    .paint.dashOffset = { @0 0; @3 52; }
+    .stack.z = 2
+  }
+
+  # 3) 颜色分量：色块的宽度与不透明度都由 accent 的通道决定
+  rect swatch {
+    .place.at = (-400, 140)
+    .place.size = (accent.r * 320, 44)
+    .paint.color = accent2
+    .stack.alpha = 0.35 + accent.r * 0.65
+    .stack.z = 2
+  }
+
+  # 4) 同一份数据用文字读出来，确认分量确实是数字
+  text readout {
+    .place.at = (-400, 210)
+    .place.pivot = (0, 0)
+    .type.font = mono
+    .type.fontSize = 20
+    .paint.color = fgDim
+    .format = "accent.r = {r:.3f}   accent.g = {g:.3f}   accent.b = {b:.3f}"
+    .value.r = accent.r
+    .value.g = accent.g
+    .value.b = accent.b
+  }
+}

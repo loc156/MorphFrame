@@ -1,0 +1,2 @@
+# expect: 面形 rect 既没有 pa
+rect a { .place.size = (5, 5) }

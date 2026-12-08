@@ -1,0 +1,55 @@
+# ===========================================================================
+# 点函数（§9.3）：`.count` + `.point`，值里可以引用 `i`（序号）与 `u`（= i/(count-1)）
+#
+#   MorphFrame.exe scenes\v1\slice-path-fn.mfscene --v1 --still 1.0 --theme deep -o out\v1\pathfn.png
+#
+# 三个形状都是**算出来的**，不是手打的坐标：正多边形的齿轮、螺旋、以及一条用 u 做渐变的边。
+# `i` / `u` 只在这条 .point 的值里可见，写到别处会被类型检查抓住（§9.3）。
+# ===========================================================================
+
+global {
+  .canvas = (960, 540)
+  .duration = 2
+}
+
+group stage {
+  .place.at = (480, 270)
+
+  # 1) 齿轮：外圈 20 个点，半径按 i 的奇偶跳
+  path gear {
+    .place.at = (-250, -60)
+    .count = 20
+    .point = (cos(i * tau / 20) * if(frac(i / 2) < 0.25, 120, 92),
+              sin(i * tau / 20) * if(frac(i / 2) < 0.25, 120, 92))
+    .closed = on
+    .paint.color = accent
+    .paint.stroke = bgAlt
+    .paint.width = 2
+    .stack.z = 1
+  }
+
+  # 2) 螺旋：半径随 u 长大，转两圈
+  path spiral {
+    .place.at = (60, 40)
+    .count = 90
+    .point = ((0.35 + u * 0.65) * cos(u * tau * 2) * 150,
+              (0.35 + u * 0.65) * sin(u * tau * 2) * 150)
+    .smooth = on
+    .paint.stroke = accent2
+    .paint.width = 3
+    .stack.z = 2
+  }
+
+  # 3) 三角形：只给三个点，也走点函数（证明 count 小一点同样成立）
+  #   注意这里用 i 而不是 u：u 在 count=3 时是 0 / 0.5 / 1，乘 tau 得 0°/180°/360°，
+  #   三点共线、面积为零 —— 画出来是空的。等分圆周要用 i * tau / count。
+  path tri {
+    .place.at = (250, 150)
+    .count = 3
+    .point = (cos(-pi / 2 + i * tau / 3) * 90, sin(-pi / 2 + i * tau / 3) * 90)
+    .closed = on
+    .paint.color = accent2
+    .stack.alpha = 0.9
+    .stack.z = 3
+  }
+}

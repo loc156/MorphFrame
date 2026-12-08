@@ -1,0 +1,20 @@
+# 构建产物与中间目录
+MorphFrame/out/
+MorphFrame/obj/
+MorphFrame/.vs/
+*.user
+*.suo
+*.ipch
+*.vsidx
+*.obj
+*.pdb
+*.ilk
+*.exe
+
+# 出图 / 出片（都能从场景重新生成）
+out/
+*.mp4
+*.png
+
+# 编辑器自检留下的临时场景
+*.selftest*.mfscene
