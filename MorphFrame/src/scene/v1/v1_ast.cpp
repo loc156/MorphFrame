@@ -84,6 +84,32 @@ const Attr* Node::findAttr(std::string_view pathTextIn) const {
     return nullptr;
 }
 
+// §4：匿名 global 的默认名。别的类型没有默认名 —— 匿名的 rect / group 就是没名字。
+std::string_view nodeRefName(const Node& n) {
+    if (!n.name.empty()) return n.name;
+    if (n.type == "global") return "global";
+    return std::string_view();
+}
+
+static const Node* findIn(const Node& n, std::string_view name) {
+    if (nodeRefName(n) == name) return &n;
+    for (const NodePtr& child : n.children) {
+        if (child == nullptr) continue;
+        if (const Node* hit = findIn(*child, name)) return hit;
+    }
+    return nullptr;
+}
+
+const Node* findNodeByName(const Node& root, std::string_view name) { return findIn(root, name); }
+
+const Node* findNodeByName(const Scene& scene, std::string_view name) {
+    for (const NodePtr& n : scene.nodes) {
+        if (n == nullptr) continue;
+        if (const Node* hit = findIn(*n, name)) return hit;
+    }
+    return nullptr;
+}
+
 namespace {
 
 int countNodesIn(const Node& n) {

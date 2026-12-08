@@ -117,20 +117,9 @@ std::string slice(const std::string& text, const Range& range) {
 // ---------------------------------------------------------------------------
 // 在场景里找节点与属性
 // ---------------------------------------------------------------------------
-const Node* findNode(const Node& n, const std::string& name) {
-    if (n.name == name) return &n;
-    for (const NodePtr& child : n.children) {
-        if (const Node* hit = findNode(*child, name)) return hit;
-    }
-    return nullptr;
-}
-
-const Node* findNode(const Scene& scene, const std::string& name) {
-    for (const NodePtr& n : scene.nodes) {
-        if (const Node* hit = findNode(*n, name)) return hit;
-    }
-    return nullptr;
-}
+// 节点查找走 v1_ast 的 findNodeByName()：§4 的「匿名 global 默认名 global」那一条在里面，
+// 所以 `--set-value global.canvas` 对 `global { … }`（没写名字）也成立。
+// 默认名规则只有那一份，这里不再自己比名字。
 
 // `attrPath` 可以写全（paint.color），也可以只写最后一段（color）。
 const Attr* findAttr(const Node& node, const std::string& attrPath, std::string& error) {
@@ -145,7 +134,7 @@ const Attr* findAttr(const Node& node, const std::string& attrPath, std::string&
     }
     if (candidates.size() == 1) return candidates.front();
     if (candidates.empty()) {
-        error = "节点 `" + node.name + "` 没有属性 `" + attrPath + "`";
+        error = "节点 `" + std::string(nodeRefName(node)) + "` 没有属性 `" + attrPath + "`";
         return nullptr;
     }
     std::string list;
@@ -262,7 +251,7 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
     int keyIndex = -1;
     if (!splitTarget(target, nodeName, attrPath, keyIndex, error)) return false;
 
-    const Node* node = findNode(scene, nodeName);
+    const Node* node = findNodeByName(scene, nodeName);
     if (node == nullptr) {
         error = "场景里没有节点 `" + nodeName + "`";
         return false;
@@ -327,7 +316,7 @@ bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp,
     int ignored = -1;
     if (!splitTarget(nodeAndProp, nodeName, attrPath, ignored, error)) return false;
 
-    const Node* node = findNode(scene, nodeName);
+    const Node* node = findNodeByName(scene, nodeName);
     if (node == nullptr) {
         error = "场景里没有节点 `" + nodeName + "`";
         return false;

@@ -152,5 +152,19 @@ struct Scene {
     int countTables() const;
 };
 
+// ---------------------------------------------------------------------------
+// 按名定位节点（§4 的默认名规则）
+// ---------------------------------------------------------------------------
+// §4：**匿名 `global` 的默认名就是 `global`** —— 节点树 / 补全 / `--set-value global.canvas`
+// 全靠这一条。名字是"作者写了什么"以外的唯一默认值，所以解析层**不往 AST 里填它**
+// （`--ast` 打的仍然是作者写的东西），改成按名定位的地方统一走下面两个函数。
+//
+// 显式给了名字的 `global`（`global scene { … }`）就按那个名字找，`global` 不再是它的名字。
+std::string_view nodeRefName(const Node& n);  // 匿名非 global 节点 → 空串
+
+// 前序找（含自己 / 含整棵子树）。找不到返回 nullptr。
+const Node* findNodeByName(const Node& root, std::string_view name);
+const Node* findNodeByName(const Scene& scene, std::string_view name);
+
 }  // namespace v1
 }  // namespace mf

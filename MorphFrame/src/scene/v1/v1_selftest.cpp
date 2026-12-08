@@ -1395,7 +1395,47 @@ void checkNameTables() {
         }
     }
 
-    // ---- 3. 缓动名：和 easingFromName() 那张映射对得上 ----
+    // ---- 3. §4 的默认名：匿名 global 就是 `global` ----
+    // 这条规则只有 v1::nodeRefName() 一份，`--set-value global.canvas` / 节点树都靠它。
+    // 以前解析器不给匿名 global 名字，于是 `--set-value global.canvas` 报「场景里没有节点」。
+    {
+        ++gCases;
+        Scene scene;
+        ParseError error;
+        std::string why;
+        if (!parseScene("global { .canvas = (800, 600) }\n", scene, error)) {
+            why = "解析失败：" + error.message;
+        } else {
+            const Node* g = findNodeByName(scene, "global");
+            if (g == nullptr || g->type != "global") {
+                why = "匿名的 global 按名 `global` 找不到";
+            } else if (nodeRefName(*g) != "global") {
+                why = "nodeRefName() 没给出默认名";
+            } else if (g->findAttr("canvas") == nullptr) {
+                why = "找到了节点但没有 .canvas";
+            }
+        }
+        // 反例一：显式命名的 global 用自己那个名字，不再叫 global
+        Scene named;
+        if (why.empty() && parseScene("global scene { .canvas = (800, 600) }\n", named, error)) {
+            if (findNodeByName(named, "global") != nullptr) why = "有名字的 global 仍然被当成 global";
+            if (findNodeByName(named, "scene") == nullptr) why = "有名字的 global 按自己的名字找不到";
+        }
+        // 反例二：别的类型没有默认名 —— 匿名的 rect 不是 `global`
+        Scene anon;
+        if (why.empty() && parseScene("rect { .paint.color = fg }\n", anon, error)) {
+            if (findNodeByName(anon, "global") != nullptr) why = "匿名的 rect 被当成了 global";
+        }
+        if (!why.empty()) {
+            ++gFailures;
+            std::printf("  FAIL %-24s %s\n", "§4 匿名 global", why.c_str());
+        } else {
+            std::printf("  PASS %-24s 匿名的 global 按 `global` 找得到；有名字 / 别的类型不沾\n",
+                        "§4 匿名 global");
+        }
+    }
+
+    // ---- 4. 缓动名：和 easingFromName() 那张映射对得上 ----
     {
         ++gCases;
         std::vector<std::string> easings;
