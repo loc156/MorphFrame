@@ -221,6 +221,28 @@ bool commit(const std::string& path, const std::string& original, const std::str
 
 }  // namespace
 
+bool valueSpanInSource(const std::string& source, int line, int col, bool stopAtSpace,
+                       SourceSpan& out, std::string& error) {
+    const std::vector<std::size_t> starts = lineStarts(source);
+    Range range;
+    if (!findValueRange(source, starts, line, col, stopAtSpace, range, error)) return false;
+
+    out = SourceSpan{};
+    out.line = line;
+    out.col = col;
+    // range.end 是开区间，而且一定落在码点边界上（扫描器只会停在 ASCII 的分隔符上）。
+    const std::size_t lastByte = range.end - 1;
+    std::size_t li = 0;
+    while (li + 1 < starts.size() && starts[li + 1] <= lastByte) ++li;
+    out.endLine = static_cast<int>(li) + 1;
+    int cp = 1;
+    for (std::size_t i = starts[li]; i <= lastByte; ++i) {
+        if ((static_cast<unsigned char>(source[i]) & 0xC0) != 0x80) ++cp;
+    }
+    out.endCol = cp;
+    return true;
+}
+
 bool setValueInFile(const std::string& path, const std::string& target, const std::string& newText,
                     std::string& error) {
     std::string source;

@@ -22,6 +22,24 @@ namespace v1 {
 bool setValueInFile(const std::string& path, const std::string& target, const std::string& newText,
                     std::string& error);
 
+// ---------------------------------------------------------------------------
+// 源码区间：编辑器要知道「这个值占源码里的哪一段」（双击改值 / 拖关键帧只替换这一段）
+// ---------------------------------------------------------------------------
+// 值结尾的扫描规则**只有一份**，就在本文件里（括号内可以跨行、字符串与注释跳过、
+// 括号外遇到换行 / `}` / `;` 就结束）。编辑器视图模型的转换器通过下面这个函数拿 endCol，
+// 不另写一个扫描器 —— 两套扫描器迟早对不上，改值就会吃掉相邻的字符。
+struct SourceSpan {
+    int line = 0;    // 1 起（值起点所在行）
+    int col = 0;     // 1 起，按码点（闭区间起点）
+    int endLine = 0; // 1 起（值结尾所在行；跨行表达式时和 line 不同）
+    int endCol = 0;  // 1 起，按码点，**闭区间**
+};
+
+// 从 (line, col) 处的值往后扫出它的区间。
+// stopAtSpace = true：括号外遇到空白就停 —— 关键帧的 `@0 5` 里时间和值是两个词。
+bool valueSpanInSource(const std::string& source, int line, int col, bool stopAtSpace,
+                       SourceSpan& out, std::string& error);
+
 // 拖关键帧：把 `<节点>.<属性路径>` 的第 keyIndex 个键的时间改成 newTime。
 bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp, int keyIndex,
                         double newTime, std::string& error);
