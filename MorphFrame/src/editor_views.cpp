@@ -10,7 +10,7 @@
 //   · 视图默认只开「文本 + 控制台」。其余三个（画面 / 节点树 / 数据面板）是
 //     可以随时打开的独立视窗：顶栏的小开关点一下就开，`:view` 命令也能开。
 //   · 文本视图是主视图：词法着色 + 行号 + 光标 + 补全浮层。着色用的是
-//     `scene::tokenize()` 的 token 位置，**没有第二套词法**。
+//     `ed::tokenizeForEditor()`（v1 lexer）的 token 位置，**没有第二套词法**。
 //   · 预览就是 v1::evaluateFrame 出来的那张 DrawList 平移到预览矩形里 —— 和播放器、
 //     导出是同一套绘制指令。
 //
@@ -19,6 +19,7 @@
 // ===========================================================================
 
 #include "editor_internal.hpp"
+#include "scene/v1/v1_names.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -398,32 +399,46 @@ struct Span {
     Ink ink = Ink::Text;
 };
 
-// 这三个词表都来自 scene 层（属性表 / 类型表 / 表达式函数表本身），不另抄
+// 三个词表都从 v1 的只读名字表来（v1_names.hpp），编辑器不另抄语言知识
 const std::vector<std::string>& typeWords() {
     static const std::vector<std::string> v = [] {
         std::vector<std::string> out;
-        scene::sceneTypeNames(out);
+        v1::typeNames(out);
+        std::vector<std::string> reserved;
+        v1::reservedTypeNames(reserved);  // 留词 / 死词也着色：它们确实是这门语言的词
+        out.insert(out.end(), reserved.begin(), reserved.end());
         return out;
     }();
     return v;
 }
 
+// 关键字 + 枚举词 + 颜色角色 + 缓动名：都是「写在值里 / 表里的语言词」
 const std::vector<std::string>& keywordWords() {
     static const std::vector<std::string> v = [] {
         std::vector<std::string> out;
-        scene::sceneKeywordNames(out);
+        v1::keywordNames(out);
+        v1::colorRoleNames(out);
+        v1::easingNames(out);
+        std::vector<std::string> paths;
+        v1::allAttrPathNames(paths);
+        for (const std::string& path : paths) {
+            std::vector<std::string> words;
+            v1::attrEnumWords(path, words);
+            out.insert(out.end(), words.begin(), words.end());
+        }
         return out;
     }();
     return v;
 }
 
+// 函数名 + 内建值（t / pi / i / len …）
 const std::vector<std::string>& exprWords() {
     static const std::vector<std::string> v = [] {
         std::vector<std::string> out;
-        scene::exprFunctionNames(out);
-        std::vector<std::string> vars;
-        scene::exprVarNames(vars);
-        out.insert(out.end(), vars.begin(), vars.end());
+        v1::functionNames(out);
+        std::vector<std::string> values;
+        v1::builtinValueNames(values);
+        out.insert(out.end(), values.begin(), values.end());
         return out;
     }();
     return v;

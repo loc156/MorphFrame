@@ -115,6 +115,7 @@
     <ClCompile Include="src\scene\v1\v1_ast.cpp" />
     <ClCompile Include="src\scene\v1\v1_dump.cpp" />
     <ClCompile Include="src\scene\v1\v1_link.cpp" />
+    <ClCompile Include="src\scene\v1\v1_names.cpp" />
     <ClCompile Include="src\scene\v1\v1_selftest.cpp" />
     <ClCompile Include="src\scene\v1\v1_lexer.cpp" />
     <ClCompile Include="src\scene\v1\v1_value.cpp" />
@@ -152,6 +153,7 @@
     <ClInclude Include="src\scene\v1\v1_path.hpp" />
     <ClInclude Include="src\scene\v1\v1_surgery.hpp" />
     <ClInclude Include="src\scene\v1\v1_link.hpp" />
+    <ClInclude Include="src\scene\v1\v1_names.hpp" />
     <ClInclude Include="src\scene\v1\v1_selftest.hpp" />
     <ClInclude Include="src\scene\v1\v1_parser.hpp" />
     <ClInclude Include="src\testcard.hpp" />

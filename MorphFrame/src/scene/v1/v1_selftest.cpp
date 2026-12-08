@@ -21,9 +21,11 @@
 
 #include "scene/v1/v1_dump.hpp"
 #include "scene/v1/v1_link.hpp"
+#include "scene/v1/v1_names.hpp"
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_scene.hpp"
 #include "scene/v1/v1_table.hpp"
+#include "scene/v1/v1_types.hpp"
 
 namespace mf {
 namespace v1 {
@@ -1265,6 +1267,162 @@ void checkEvalSection() {
     checkTableRejects("over 写 t", "{ @0 1 over (t); @2 2; }", "常量");
 }
 
+// ---------------------------------------------------------------------------
+// 名字表（编辑器补全用）和语义层对账
+// ---------------------------------------------------------------------------
+// 补全**不能给出写下去会被拒的词**。类型词 / 属性路径 / 枚举词 / 颜色角色都是从语义层的
+// 表里读的（所以天然一致），只有函数名 / 内建值名 / 保留字是 v1_names.cpp 里手写的一张表 ——
+// 这一节逐个把它们送进类型推断，走散了立刻显形。
+void checkNameTables() {
+    // ---- 1. 函数名 / 内建值名：类型推断都认识 ----
+    {
+        ++gCases;
+        std::vector<std::string> funcs;
+        std::vector<std::string> values;
+        functionNames(funcs);
+        builtinValueNames(values);
+
+        std::string bad;
+        for (const std::string& name : funcs) {
+            Expr e;
+            e.kind = ExprKind::Call;
+            e.text = name;
+            // 3 个数字实参：1 / 2 / 3 元的函数都覆盖到（参数个数报错不算，这里只查名字）
+            for (int i = 0; i < 3; ++i) {
+                ExprPtr arg(new Expr());
+                arg->kind = ExprKind::Number;
+                arg->text = "1";
+                arg->number = 1.0;
+                e.args.push_back(std::move(arg));
+            }
+            EvalReport report;
+            inferExprType(e, nullptr, report);
+            for (const EvalIssue& issue : report.issues) {
+                if (issue.message.find("不认识的函数") != std::string::npos) {
+                    bad += name + " ";
+                    break;
+                }
+            }
+        }
+        for (const std::string& name : values) {
+            Expr e;
+            e.kind = ExprKind::Ident;
+            e.text = name;
+            EvalReport report;
+            inferExprType(e, nullptr, report);
+            for (const EvalIssue& issue : report.issues) {
+                if (issue.message.find("不认识的名字") != std::string::npos) {
+                    bad += name + " ";
+                    break;
+                }
+            }
+        }
+        if (!bad.empty()) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 类型推断不认识这些名字：%s\n", "函数 / 内建值", bad.c_str());
+        } else {
+            std::printf("  PASS %-24s %d 个函数 + %d 个内建值都认识\n", "函数 / 内建值",
+                        static_cast<int>(funcs.size()), static_cast<int>(values.size()));
+        }
+    }
+
+    // ---- 2. 类型词 / 属性路径 / 枚举词 / 颜色角色 ----
+    {
+        ++gCases;
+        std::vector<std::string> types;
+        std::vector<std::string> reserved;
+        std::vector<std::string> paths;
+        typeNames(types);
+        reservedTypeNames(reserved);
+        allAttrPathNames(paths);
+
+        std::string bad;
+        if (types.empty()) bad += "类型表是空的 ";
+        for (const std::string& type : types) {
+            std::vector<std::string> own;
+            if (!attrPathNames(type, own) || own.empty()) bad += type + " 没有属性路径 ";
+        }
+        for (const std::string& name : reserved) {
+            std::vector<std::string> own;
+            if (attrPathNames(name, own)) bad += name + " 同时是已实现类型 ";
+        }
+
+        std::size_t enumWords = 0;
+        for (const std::string& path : paths) {
+            std::vector<std::string> words;
+            attrEnumWords(path, words);
+            for (const std::string& word : words) {
+                ++enumWords;
+                Expr e;
+                e.kind = ExprKind::Ident;
+                e.text = word;
+                EvalReport report;
+                inferExprType(e, nullptr, report);
+                for (const EvalIssue& issue : report.issues) {
+                    if (issue.message.find("不认识的名字") != std::string::npos) {
+                        bad += path + " 的 " + word + " ";
+                        break;
+                    }
+                }
+            }
+        }
+
+        std::vector<std::string> roles;
+        colorRoleNames(roles);
+        if (roles.size() != 6) bad += "颜色角色不是 6 个 ";
+        for (const std::string& role : roles) {
+            Expr e;
+            e.kind = ExprKind::Ident;
+            e.text = role;
+            EvalReport report;
+            inferExprType(e, nullptr, report);
+            for (const EvalIssue& issue : report.issues) {
+                if (issue.message.find("不认识的名字") != std::string::npos) {
+                    bad += role + " ";
+                    break;
+                }
+            }
+        }
+
+        if (!bad.empty()) {
+            ++gFailures;
+            std::printf("  FAIL %-24s %s\n", "类型 / 属性 / 枚举", bad.c_str());
+        } else {
+            std::printf("  PASS %-24s %d 类型（+%d 留词）· %d 属性路径 · %d 枚举词 · %d 角色\n",
+                        "类型 / 属性 / 枚举", static_cast<int>(types.size()),
+                        static_cast<int>(reserved.size()), static_cast<int>(paths.size()),
+                        static_cast<int>(enumWords), static_cast<int>(roles.size()));
+        }
+    }
+
+    // ---- 3. 缓动名：和 easingFromName() 那张映射对得上 ----
+    {
+        ++gCases;
+        std::vector<std::string> easings;
+        easingNames(easings);
+        std::vector<std::string> bad;
+        for (const std::string& name : easings) {
+            Easing e = Easing::None;
+            if (!easingFromName(name, e)) bad.push_back(name);
+        }
+        // 反过来：easingName() 给出的四个词都得在这张表里
+        for (Easing e : {Easing::Linear, Easing::EaseIn, Easing::EaseOut, Easing::EaseInOut}) {
+            const std::string name = easingName(e);
+            if (std::find(easings.begin(), easings.end(), name) == easings.end())
+                bad.push_back(name);
+        }
+        if (!bad.empty()) {
+            ++gFailures;
+            std::string list;
+            for (const std::string& s : bad) list += s + " ";
+            std::printf("  FAIL %-24s 表里对不上：%s\n", "缓动名", list.c_str());
+        } else {
+            std::printf("  PASS %-24s %d 个：和 easingFromName() 一致\n", "缓动名",
+                        static_cast<int>(easings.size()));
+        }
+    }
+}
+
 }  // namespace
 
 int runSelfTest() {
@@ -1398,6 +1556,9 @@ int runSelfTest() {
 
     std::printf("\n== §5.1 分组规则审计 ==\n");
     checkGroupingAudit();
+
+    std::printf("\n== v1 名字表（编辑器补全用）==\n");
+    checkNameTables();
 
     std::printf("\n%s：%d 个检查，%d 个失败\n", gFailures == 0 ? "PASS" : "FAIL", gCases,
                 gFailures);

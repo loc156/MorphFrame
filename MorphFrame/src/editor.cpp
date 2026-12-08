@@ -20,6 +20,7 @@
 
 #include "editor_internal.hpp"
 #include "editor_scene.hpp"
+#include "scene/v1/v1_names.hpp"
 #include "scene/v1/v1_surgery.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -38,6 +39,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -758,34 +760,76 @@ std::string identPrefix(const Editor& e, int line, int col) {
 }
 
 // ===========================================================================
-// 补全：词表全部来自 scene 层 + 文件里已有的标识符
+// 补全：词表全部来自 v1 的只读名字表 + 文件里已有的标识符
 // ===========================================================================
 // 这是「词法补全」而不是语义补全：它只知道**这门语言有哪些词**，不知道
 // 「这个位置该不该出现这个词」。够用 —— 场景文件里八成的时间是在敲属性名。
+//
+// 表全部从 v1_names.hpp 读（类型词 / 属性路径 / 枚举词 / 颜色角色 / 函数 / 内建值 /
+// 关键字 / 缓动），编辑器不另抄语言知识：`--link` 认什么，补全就给什么。
 
 struct WordPool {
     std::vector<CompItem> items;
+    std::set<std::string> words;  // 词本身（去重 + 判断「文件里那个词是不是语言词」）
     bool built = false;
 };
+
+// 多级属性路径的每一段（去重、按字母序）：`place.at` → at / place。
+std::vector<std::string> pathSegments(const std::vector<std::string>& paths) {
+    std::set<std::string> segs;
+    for (const std::string& path : paths) {
+        std::size_t from = 0;
+        for (;;) {
+            const std::size_t dot = path.find('.', from);
+            const std::size_t len = (dot == std::string::npos) ? std::string::npos : dot - from;
+            segs.insert(path.substr(from, len));
+            if (dot == std::string::npos) break;
+            from = dot + 1;
+        }
+    }
+    return std::vector<std::string>(segs.begin(), segs.end());
+}
 
 const WordPool& wordPool() {
     static const WordPool pool = [] {
         WordPool p;
+        const auto add = [&p](const std::string& text, const char* note) {
+            if (!p.words.insert(text).second) return;  // 同一个词只进一次（先到的分类说话）
+            p.items.push_back(CompItem{text, note});
+        };
+
         std::vector<std::string> types;
-        std::vector<std::string> props;
-        std::vector<std::string> keys;
+        std::vector<std::string> reserved;
+        std::vector<std::string> paths;
+        std::vector<std::string> roles;
         std::vector<std::string> funcs;
-        std::vector<std::string> vars;
-        scene::sceneTypeNames(types);
-        scene::scenePropertyKeyNames(props);
-        scene::sceneKeywordNames(keys);
-        scene::exprFunctionNames(funcs);
-        scene::exprVarNames(vars);
-        for (const std::string& s : types) p.items.push_back(CompItem{s, "类型"});
-        for (const std::string& s : props) p.items.push_back(CompItem{s, "属性"});
-        for (const std::string& s : keys) p.items.push_back(CompItem{s, "词"});
-        for (const std::string& s : funcs) p.items.push_back(CompItem{s, "函数"});
-        for (const std::string& s : vars) p.items.push_back(CompItem{s, "变量"});
+        std::vector<std::string> values;
+        std::vector<std::string> keywords;
+        std::vector<std::string> easings;
+        v1::typeNames(types);
+        v1::reservedTypeNames(reserved);
+        v1::allAttrPathNames(paths);
+        v1::colorRoleNames(roles);
+        v1::functionNames(funcs);
+        v1::builtinValueNames(values);
+        v1::keywordNames(keywords);
+        v1::easingNames(easings);
+
+        for (const std::string& s : keywords) add(s, "关键字");
+        for (const std::string& s : types) add(s, "类型");
+        for (const std::string& s : reserved) add(s, "类型（未实现）");
+        for (const std::string& s : funcs) add(s, "函数");
+        for (const std::string& s : values) add(s, "内建值");
+        // 属性路径是多级的（`place.at` / `paint.color`）：每一段都进池 ——
+        // `.place.` 之后补 `at`、`.p` 之后补 `paint` / `pivot` 都靠它（补全是一次补一级）。
+        for (const std::string& field : pathSegments(paths)) add(field, "属性");
+        for (const std::string& path : paths) {
+            std::vector<std::string> words;
+            v1::attrEnumWords(path, words);
+            for (const std::string& w : words) add(w, "词");
+        }
+        for (const std::string& s : roles) add(s, "颜色");
+        for (const std::string& s : easings) add(s, "缓动");
         p.built = true;
         return p;
     }();
@@ -797,14 +841,14 @@ std::string lowerAscii2(std::string s) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     return s;
-}
-
-// 从文件里已经出现过的标识符（节点名 / let 名 / 走过的属性名）现收一份
+}// 从文件里已经出现过的标识符（节点名 / 走过的属性名）现收一份。
+// **语言词跳过**：它们已经在补全池里了，再列一遍只会让同一个词出现两次。
 void collectFileWords(const Editor& e, std::vector<CompItem>& out) {
     std::vector<std::string> seen;
     for (const scene::Token& t : e.tokens) {
         if (t.kind != scene::TokKind::Ident) continue;
         if (t.text.size() < 2) continue;
+        if (wordPool().words.count(t.text) != 0) continue;  // 语言词：池里有了
         if (std::find(seen.begin(), seen.end(), t.text) != seen.end()) continue;
         seen.push_back(t.text);
         if (seen.size() > 60) break;
@@ -848,13 +892,16 @@ void compRefresh(Editor& e, bool force) {
 
     std::vector<CompItem> pool;
     if (propCtx) {
-        // 属性名 + 颜色角色：就是属性表本身
-        std::vector<std::string> props;
-        scene::scenePropertyKeyNames(props);
-        for (const std::string& s : props) pool.push_back(CompItem{s, "属性"});
-        for (int i = 0; i <= static_cast<int>(scene::ColorRole::Surface); ++i) {
-            pool.push_back(CompItem{scene::colorRoleName(static_cast<scene::ColorRole>(i)), "颜色"});
-        }
+        // `.` 之后：属性（写全的路径 + 每一段）+ 颜色角色。
+        // 属性是多级路径，所以 `place.at` 和 `place` / `at` 都当候选 ——
+        // 在 `.` 后面接受 `place.at` 一次补到位；在 `.place.` 后面接受 `at` 也对。
+        std::vector<std::string> paths;
+        v1::allAttrPathNames(paths);
+        for (const std::string& s : paths) pool.push_back(CompItem{s, "属性"});
+        for (const std::string& s : pathSegments(paths)) pool.push_back(CompItem{s, "属性"});
+        std::vector<std::string> roles;
+        v1::colorRoleNames(roles);
+        for (const std::string& s : roles) pool.push_back(CompItem{s, "颜色"});
     } else {
         pool = wordPool().items;
         collectFileWords(e, pool);
@@ -1587,11 +1634,10 @@ void beginValueEdit(Editor& e, const ValueTarget& t, int clickY) {
     e.ve.text = t.text;
     e.ve.label = t.label;
     if (t.isColor) {
-        for (int i = 0; i <= static_cast<int>(scene::ColorRole::Surface); ++i) {
-            e.ve.words.push_back(scene::colorRoleName(static_cast<scene::ColorRole>(i)));
-        }
+        v1::colorRoleNames(e.ve.words);
     } else {
-        (void)scene::scenePropertyWords(t.nodeType, t.prop, e.ve.words);
+        // 这条属性允许的枚举词（§5.2 的表；不是枚举就空着 —— 数字 / 向量没有候选）
+        v1::attrEnumWords(t.prop, e.ve.words);
     }
     const float panelX = L.inspector.x;
     e.ve.x = panelX + 8.0f * L.scale;

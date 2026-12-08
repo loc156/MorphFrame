@@ -85,5 +85,17 @@ bool linkSceneFile(const std::string& pathUtf8, std::string& outText);
 // 但 §9.2 的 path 那行没写）。
 std::vector<std::string> auditGroupingRule();
 
+// ---------------------------------------------------------------------------
+// 只读名字表（编辑器补全 / 着色用；不改变链接行为）
+// ---------------------------------------------------------------------------
+// 表只有一份，就是上面那两张（类型分类 + 属性表）。编辑器不另抄语言知识，所以从这里读。
+// 补全用的聚合接口在 v1_names.hpp（把函数名 / 内建值 / 枚举词 / 颜色角色也拼进来）。
+void implementedTypeWords(std::vector<std::string>& out);  // 已实现（表里有的）
+void reservedTypeWords(std::vector<std::string>& out);     // 留词（未实现）+ 死词（已删）
+// 某个类型允许的属性路径。返回 false = 这个类型词不认识（out 不动）。
+// `value.*` 这种通配**不**列出来（它不是一条能写的路径）。
+bool attrPathsOfType(std::string_view type, std::vector<std::string>& out);
+void attrPathsOfAllTypes(std::vector<std::string>& out);
+
 }  // namespace v1
 }  // namespace mf

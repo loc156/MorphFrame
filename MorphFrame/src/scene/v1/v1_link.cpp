@@ -57,6 +57,12 @@ const char* unimplementedHint(const std::string& name) {
     return nullptr;
 }
 
+// 留词 + 死词的名字。补全里要看得见它们（写下去会得到上面两条 hint）。
+// 只在 reservedTypeWords() 里用；和 hint 函数放在一起，加词时只改这一处。
+const char* const kReservedTypes[] = {"math",      "particles", "roundrect", "curve", "plot",
+                                      "grid",      "ticks",     "dim",       "angle", "brace",
+                                      "glow"};
+
 // ---------------------------------------------------------------------------
 // 属性表：类型 → 允许的属性路径
 // ---------------------------------------------------------------------------
@@ -659,6 +665,46 @@ bool linkScene(const Scene& scene, LinkResult& out) {
         if (d.severity == Severity::Note) ++out.stats.notes;
     }
     return out.stats.errors == 0;
+}
+
+// ---------------------------------------------------------------------------
+// 只读名字表（编辑器补全用）：就是上面那两张表本身
+// ---------------------------------------------------------------------------
+void implementedTypeWords(std::vector<std::string>& out) {
+    out.clear();
+    for (const auto& kv : table().byType) out.push_back(kv.first);  // std::map：按字母序，稳定
+}
+
+void reservedTypeWords(std::vector<std::string>& out) {
+    out.clear();
+    for (const char* name : kReservedTypes) {
+        // 万一哪个词以后真实现了（进了属性表），就别再把它列成「留词」
+        if (table().find(name) == nullptr) out.emplace_back(name);
+    }
+}
+
+bool attrPathsOfType(std::string_view type, std::vector<std::string>& out) {
+    out.clear();
+    const std::set<std::string>* allowed = table().find(type);
+    if (allowed == nullptr) return false;
+    for (const std::string& path : *allowed) {
+        // `value.*` 是 §B3 的 N 级通配，不是一条真能写的路径 —— 补全里不列
+        if (path.find('*') != std::string::npos) continue;
+        out.push_back(path);
+    }
+    return true;
+}
+
+void attrPathsOfAllTypes(std::vector<std::string>& out) {
+    out.clear();
+    std::set<std::string> all;
+    for (const auto& kv : table().byType) {
+        for (const std::string& path : kv.second) {
+            if (path.find('*') != std::string::npos) continue;
+            all.insert(path);
+        }
+    }
+    out.assign(all.begin(), all.end());
 }
 
 std::string formatLinkReport(const LinkResult& result, const std::string& path,
