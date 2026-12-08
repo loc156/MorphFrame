@@ -179,6 +179,12 @@ void Renderer::shutdown() {
         if (kv.second != nullptr) kv.second->Release();
     }
     formats_.clear();
+    if (windowBitmap_ != nullptr) {
+        windowBitmap_->Release();
+        windowBitmap_ = nullptr;
+    }
+    windowBitmapSize_ = 0;
+    windowBitmapSizeH_ = 0;
     for (auto& kv : strokes_) {
         if (kv.second != nullptr) kv.second->Release();
     }
@@ -462,6 +468,72 @@ bool Renderer::drawWindow(const DrawList& scene, const DrawList* hud, Color back
     return true;
 }
 
+bool Renderer::drawWindowPixels(const PixelBuffer& frame, const DrawList* hud, Color background,
+                                std::string& error) {
+    if (window_ == nullptr) {
+        error = "窗口渲染目标未创建";
+        return false;
+    }
+    if (frame.width <= 0 || frame.height <= 0) {
+        error = "要贴的像素是空的";
+        return false;
+    }
+
+    window_->BeginDraw();
+    window_->Clear(toD2D(background));
+
+    // 位图按窗口尺寸复用：每帧只是 CopyFromMemory（尺寸变了才重建）。
+    if (windowBitmap_ == nullptr || windowBitmapSize_ != frame.width ||
+        windowBitmapSizeH_ != frame.height) {
+        if (windowBitmap_ != nullptr) {
+            windowBitmap_->Release();
+            windowBitmap_ = nullptr;
+        }
+        const D2D1_SIZE_U size = D2D1::SizeU(static_cast<UINT32>(frame.width),
+                                            static_cast<UINT32>(frame.height));
+        const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
+        const HRESULT createHr =
+            window_->CreateBitmap(size, frame.bgra.data(), static_cast<UINT32>(frame.stride), &props,
+                                  &windowBitmap_);
+        if (FAILED(createHr) || !windowBitmap_) {
+            window_->EndDraw();
+            error = hrText("CreateBitmap（预览贴图）", createHr);
+            return false;
+        }
+        windowBitmapSize_ = frame.width;
+        windowBitmapSizeH_ = frame.height;
+    } else {
+        const D2D1_RECT_U rect = D2D1::RectU(0, 0, static_cast<UINT32>(frame.width),
+                                            static_cast<UINT32>(frame.height));
+        const HRESULT copyHr = windowBitmap_->CopyFromMemory(&rect, frame.bgra.data(),
+                                                             static_cast<UINT32>(frame.stride));
+        if (FAILED(copyHr)) {
+            window_->EndDraw();
+            error = hrText("CopyFromMemory（预览贴图）", copyHr);
+            return false;
+        }
+    }
+
+    const D2D1_RECT_F dest = D2D1::RectF(0.0f, 0.0f, static_cast<float>(frame.width),
+                                        static_cast<float>(frame.height));
+    window_->DrawBitmap(windowBitmap_, dest, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+
+    bool ok = true;
+    if (hud != nullptr) ok = paint(window_, *hud, error);
+    const HRESULT hr = window_->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) {
+        destroyWindowTarget();
+        error = "窗口设备丢失（下一帧重建）";
+        return false;
+    }
+    if (!ok) return false;
+    if (FAILED(hr)) {
+        error = hrText("EndDraw（预览贴图）", hr);
+        return false;
+    }
+    return true;
+}
 IDWriteTextFormat* Renderer::formatFor(const FormatKey& key, std::string& error) {
     auto it = formats_.find(key);
     if (it != formats_.end()) return it->second;

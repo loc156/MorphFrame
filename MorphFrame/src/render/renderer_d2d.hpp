@@ -42,6 +42,7 @@ struct ID2D1StrokeStyle;
 struct ID2D1DeviceContext;
 struct ID2D1Image;
 struct ID2D1Brush;
+struct ID2D1Bitmap;
 struct IDWriteFactory;
 struct IDWriteTextFormat;
 
@@ -99,6 +100,11 @@ public:
 
     // 画一帧到窗口：Clear(background) → scene → hud（可选，可以是 nullptr）。
     // 返回 false 时 error 里是什么原因（设备丢失会顺手释放 target，下一帧重建即可）。
+    // 预览里画**已经渲染好的像素**（v1 的 blur 场景走这条：设备上下文出图 → 贴到窗口上）。
+    // 和 drawWindow 的区别只有一个：画面不是重新画一遍，而是从一张 BGRA 位图贴上来。
+    bool drawWindowPixels(const PixelBuffer& frame, const DrawList* hud, Color background,
+                          std::string& error);
+
     bool drawWindow(const DrawList& scene, const DrawList* hud, Color background,
                     std::string& error);
 
@@ -153,6 +159,9 @@ private:
     IDWriteFactory* dwrite_ = nullptr;
     ID2D1HwndRenderTarget* window_ = nullptr;
     std::map<std::tuple<ID2D1Factory*, int, int>, ID2D1StrokeStyle*> strokes_;
+    ID2D1Bitmap* windowBitmap_ = nullptr;  // 预览贴图（按尺寸复用，见 shutdown 释放）
+    int windowBitmapSize_ = 0;
+    int windowBitmapSizeH_ = 0;
     std::map<FormatKey, IDWriteTextFormat*> formats_;
     std::string stats_;
     int clipDepth_ = 0;  // 每帧清零：push/pop 不平衡时不至于把裁剪漏到下一帧

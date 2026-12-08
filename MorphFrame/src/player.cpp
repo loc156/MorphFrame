@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "player.hpp"
+#include "render/dc_canvas.hpp"
 #include "render/draw_list.hpp"
 #include "render/renderer_d2d.hpp"
 #include "scene/scene_eval.hpp"
@@ -61,6 +62,8 @@ struct Player {
     bool useV1 = false;
     v1::Scene v1Scene;
     v1::PreparedScene v1Prepared;
+    // blur 场景要走设备上下文出图再贴到窗口上（账单第 ③ 条）。设备与目标按尺寸复用。
+    DcCanvas dcCanvas;
     std::string v1Source;  // 诊断要带源窗口
     std::string path;  // UTF-8
     std::wstring title;
@@ -260,15 +263,13 @@ void buildHud(const Player& p, DrawList& hud, int w, int sceneH) {
              "[空格] 播放  [← →] 逐帧  [T] 主题  [R] 重读  [Esc] 退出", 16.0f, th.inkDim, 2, 0,
              th.fontBody);
 
-    // v1 的 blur 只在出图 / 出片生效（D1 账单第 ③ 条没付：预览还挂在老后端上）。
-    // 这里必须明说一声 —— 否则写场景的人会以为是自己的 blur 没生效，而不是预览画不出来。
+    // 含 blur 的场景在预览里走设备上下文（见 WM_PAINT），所以不再需要"预览不生效"的提示。
     if (p.useV1 && p.v1Prepared.usesBlur) {
-        const float pillW = 330.0f;
+        const float pillW = 210.0f;
         const float pillX = barW - pillW - kMargin;
         hud.roundRect({pillX, top - 44.0f, pillW, 32.0f}, 8.0f, th.surface.fade(0.94f));
-        hud.rectOutline({pillX, top - 44.0f, pillW, 32.0f}, 1.0f, th.accent.fade(0.5f));
-        hud.text({pillX, top - 39.0f, pillW, 24.0f}, "含 blur · 预览不生效，出图才看得见", 14.0f,
-                 th.accent, 2, 0, th.fontBody);
+        hud.text({pillX, top - 39.0f, pillW, 24.0f}, "含 blur · 设备上下文出图", 14.0f, th.accent, 2,
+                 0, th.fontBody);
     }
 
     // 错误面板：盖在画面上，带换行（D2D 的 DrawText 会在盒子里折行）
@@ -363,7 +364,19 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             buildHud(*p, hud, w, sceneH);
 
             std::string error;
-            if (!p->renderer.drawWindow(sceneList, &hud, themeOf(*p).bg, error)) {
+            bool painted = false;
+            if (p->useV1 && p->v1Prepared.usesBlur) {
+                // 预览里的 blur：设备上下文离屏渲染 → 整张贴到窗口上。
+                // 代价是每帧一次 CPU 往返（D1 实测 2–8ms），换来预览和出图一模一样。
+                PixelBuffer frame;
+                if (p->dcCanvas.render(p->renderer, sceneList, w, sceneH, themeOf(*p).bg, frame,
+                                       error, false)) {
+                    painted = p->renderer.drawWindowPixels(frame, &hud, themeOf(*p).bg, error);
+                }
+            } else {
+                painted = p->renderer.drawWindow(sceneList, &hud, themeOf(*p).bg, error);
+            }
+            if (!painted) {
                 if (!error.empty()) p->gfxError = error;
             } else {
                 p->gfxError.clear();
