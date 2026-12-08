@@ -11,7 +11,7 @@
 //     可以随时打开的独立视窗：顶栏的小开关点一下就开，`:view` 命令也能开。
 //   · 文本视图是主视图：词法着色 + 行号 + 光标 + 补全浮层。着色用的是
 //     `scene::tokenize()` 的 token 位置，**没有第二套词法**。
-//   · 预览就是 evaluateScene 出来的那张 DrawList 平移到预览矩形里 —— 和播放器、
+//   · 预览就是 v1::evaluateFrame 出来的那张 DrawList 平移到预览矩形里 —— 和播放器、
 //     导出是同一套绘制指令。
 //
 // 视觉规格：纸面底 + 实心面板 + 只画横分隔线；墨色三级 + 一个强调色。
@@ -1200,11 +1200,20 @@ void buildNodeTable(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
     const Rect r = L.inspector;
     const float listTop = r.y + L.panelHeader;
 
+    // 逐节点归因有没有接上。v1 的 EvalStats 只给总指令数（没有「这条指令归哪个节点」的账），
+    // 所以 perNode 是空的 —— 这时候不能画一排 0，那读起来像「谁都不费」，和标题的总数打架。
+    const bool attributed = !e.stats.perNode.empty();
+
     // 预览关着就**没有本帧的统计**（求值只在画预览时发生）：直说，别显示一个假的 0
-    const std::string head =
-        L.hasPreview
-            ? ("本帧 " + countText(e.stats.totalCommands) + " 条指令（按指令数降序）")
-            : std::string("预览关着，本帧没求值（打开「画面」才统计）");
+    std::string head;
+    if (!L.hasPreview) {
+        head = "预览关着，本帧没求值（打开「画面」才统计）";
+    } else if (!attributed && e.stats.totalCommands > 0) {
+        head = "本帧 " + countText(e.stats.totalCommands) +
+               " 条指令（v1 只给总数：逐节点归因没接）";
+    } else {
+        head = "本帧 " + countText(e.stats.totalCommands) + " 条指令（按指令数降序）";
+    }
     ui.text(Rect{r.x + L.margin, listTop, r.w - 2.0f * L.margin, L.rowH}, head, L.fsTiny,
             th.inkDim, kLeft, kMiddle, th.fontMono);
 
@@ -1245,7 +1254,8 @@ void buildNodeTable(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
                     th.ink.fade(0.55f));
         }
         ui.text(Rect{r.right() - 62.0f * L.scale, rowTop, 50.0f * L.scale, L.rowH},
-                countText(cmds), L.fsTiny, th.inkDim, kRight, kMiddle, th.fontMono);
+                attributed ? countText(cmds) : std::string("—"), L.fsTiny, th.inkDim, kRight,
+                kMiddle, th.fontMono);
     }
 }
 

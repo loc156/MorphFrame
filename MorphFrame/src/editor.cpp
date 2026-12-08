@@ -8,7 +8,7 @@
 //      播放头是从起播那一帧和时钟算出来的（不是一帧帧累加的），视图开关是瞬态。
 //      唯一的例外是文本缓冲区里「解析不过的那几行」—— 它还没写进磁盘。
 //   2. **界面是一张 DrawList。** 画法在 editor_views.cpp，这里只负责状态和输入。
-//   3. **预览不写第二份。** evaluateScene + Renderer::drawWindow，和播放器、导出同一条路。
+//   3. **预览不写第二份。** v1::evaluateFrame + Renderer::drawWindow，和播放器、导出同一条路。
 //
 // 「文件永远可解析」这条是编辑器的骨头：
 //
@@ -141,36 +141,87 @@ long long cmdsOf(const Editor& e, const scene::NodeDecl* node) {
     return 0;
 }
 
-// 公式排版要真字宽：把渲染器的量字接给场景求值（和 commands.cpp 的 RendererMetrics 同一条路）。
-// 不接的话公式在预览里和导出的位置会差几个像素 —— 「预览和导出是同一套指令」就打了折。
-class EditorMetrics final : public scene::TextMetrics {
+// 颜色角色 / 字体角色是**宿主契约**（§A1 / §B4·5）：主题在宿主侧，v1 只认名字。
+// 这张映射和 player.cpp 的 v1HostOf 必须一致 —— 预览、播放窗口、导出看的是同一份场景。
+v1::HostStyle v1HostOf(const Theme& theme) {
+    v1::HostStyle host;
+    host.roles.bg = theme.bg;
+    host.roles.bgAlt = theme.surface;
+    host.roles.fg = theme.ink;
+    host.roles.fgDim = theme.inkDim;
+    host.roles.accent = theme.accent;
+    host.roles.accent2 = theme.accent2;
+    host.fonts.body = theme.fontBody;
+    host.fonts.mono = theme.fontMono;
+    return host;
+}
+
+// 文字量宽：只有「省略 place.size」的文字才需要它（§B2·2）。和 commands.cpp 的 V1Metrics
+// 同一条路 —— 不接的话预览里的文字和导出会差几个像素，「预览和导出是同一套指令」就打折了。
+class EditorMetrics final : public v1::TextMetrics {
 public:
     explicit EditorMetrics(Renderer& renderer) : renderer_(&renderer) {}
-    float width(std::string_view utf8, float sizePx, bool italic) const override {
-        return const_cast<Renderer*>(renderer_)->measureText(utf8, sizePx, italic);
+    float width(std::string_view utf8, float sizePx, std::string_view family) override {
+        return renderer_->measureText(utf8, sizePx, false, family);
     }
 
 private:
     Renderer* renderer_ = nullptr;
 };
 
+namespace {
+const Theme& currentTheme(const Editor& e) {
+    if (e.themes.empty()) return defaultTheme();
+    const int i = std::clamp(e.themeIndex, 0, static_cast<int>(e.themes.size()) - 1);
+    return *e.themes[static_cast<std::size_t>(i)];
+}
+}  // namespace
+
+// 场景换了一份：v1 语法树搬进成员、折一遍帧表。**先搬再折** —— PreparedScene 里
+// 存的是指向 v1Scene 的指针（表按 `const Attr*` 索引），折的时候必须已经是新家的地址。
+void adoptScene(Editor& e, v1::Scene&& scene) {
+    e.v1Scene = std::move(scene);
+    v1::EvalReport report;
+    (void)v1::prepareScene(e.v1Scene, e.v1Prepared, report);
+    // prepare 的报告不单独弹：canvas / duration 写错在链接期已经拦过，真漏下来的
+    // 会以 fatal 出现在某一帧的求值报告里（和播放器同一条路）。
+}
+
 bool evaluateFrame(Editor& e, DrawList& out, int widthPx, int heightPx,
                    scene::EvalStats* stats) {
-    const Theme& th = e.themes.empty() ? defaultTheme()
-                                       : *e.themes[static_cast<std::size_t>(
-                                             std::clamp(e.themeIndex, 0,
-                                                        static_cast<int>(e.themes.size()) - 1))];
-    scene::EvalParams params;
-    params.frame = e.frame;
-    params.fps = e.fps;
-    params.renderW = widthPx;
-    params.renderH = heightPx;
-    params.theme = &th;
+    // v1 的画布在场景里（§4 的 global.canvas），求值不看窗口尺寸 —— 画面由 draw_list 的
+    // 相机按 canvas 铺满。这两个参数留着是为了调用点不区分「谁在求值」。
+    (void)widthPx;
+    (void)heightPx;
+    const Theme& th = currentTheme(e);
     EditorMetrics metrics(e.renderer);
-    params.metrics = &metrics;
-    std::string error;
-    if (!scene::evaluateScene(e.scene, params, out, error, stats)) {
-        e.evalError = error;
+    v1::EvalReport report;
+    v1::EvalStats v1stats;
+    const double t = static_cast<double>(e.frame) / std::max(1.0, e.fps);
+    const bool ok = v1::evaluateFrame(e.v1Prepared, v1HostOf(th), &metrics, t, e.frame, e.fps, out,
+                                      report, &v1stats);
+    if (stats != nullptr) {
+        stats->totalCommands = v1stats.commands;
+        // v1 的 EvalStats 只给总数，没有「每条指令归哪个节点」的账；节点表按「没有归因」
+        // 显示（见 buildNodeTable），不假装每个节点都是 0。
+        stats->perNode.clear();
+    }
+    if (!ok) {
+        // 致命错误只显示第一条（画面 / 控制台都写不下更多），带行列好让人直接改
+        const v1::EvalIssue* first = nullptr;
+        for (const v1::EvalIssue& issue : report.issues) {
+            if (issue.fatal) {
+                first = &issue;
+                break;
+            }
+        }
+        if (first == nullptr && !report.issues.empty()) first = &report.issues.front();
+        if (first != nullptr) {
+            e.evalError = "第 " + countText(first->line) + " 行第 " + countText(first->col) +
+                          " 列：" + first->message;
+        } else {
+            e.evalError = "v1 求值失败";
+        }
         return false;
     }
     e.evalError.clear();
@@ -190,19 +241,12 @@ bool stepHeat(Editor& e) {
     const int i = e.heatNext++;
     const long long frame =
         std::min<long long>(e.totalFrames - 1, static_cast<long long>(i) * e.heatStep);
-    scene::EvalParams params;
-    params.frame = frame;
-    params.fps = e.fps;
-    params.renderW = 640;
-    params.renderH = 360;
-    const Theme& th = e.themes.empty()
-                          ? defaultTheme()
-                          : *e.themes[static_cast<std::size_t>(std::clamp(
-                                e.themeIndex, 0, static_cast<int>(e.themes.size()) - 1))];
-    params.theme = &th;
+    EditorMetrics metrics(e.renderer);
     DrawList scratch;
-    std::string error;
-    if (!scene::evaluateScene(e.scene, params, scratch, error, nullptr)) {
+    v1::EvalReport report;
+    const double t = static_cast<double>(frame) / std::max(1.0, e.fps);
+    if (!v1::evaluateFrame(e.v1Prepared, v1HostOf(currentTheme(e)), &metrics, t, frame, e.fps,
+                           scratch, report, nullptr)) {
         e.heat[static_cast<std::size_t>(i)] = 0;  // 这一帧求值失败：记 0，不打断界面
     } else {
         e.heat[static_cast<std::size_t>(i)] = static_cast<long long>(scratch.cmds().size());
@@ -456,7 +500,9 @@ bool setKeyframeTimeText(SourceText& src, const scene::Keyframe& k, double newTi
 // ===========================================================================
 
 void syncTimeline(Editor& e) {
-    e.totalFrames = static_cast<long long>(std::llround(e.scene.duration * e.fps));
+    // 时长以 v1 折出来的为准（§4：global.duration 优先，否则最晚的键，再不行 2 秒）——
+    // 和播放器 / 导出算的是同一个数，编辑器里的总帧数才不会和成片差一帧。
+    e.totalFrames = static_cast<long long>(std::llround(e.v1Prepared.duration * e.fps));
     if (e.totalFrames < 1) e.totalFrames = 1;
     if (e.frame >= e.totalFrames) e.frame = e.totalFrames - 1;
     if (e.frame < 0) e.frame = 0;
@@ -627,6 +673,7 @@ bool applyText(Editor& e, const std::string& next, bool save) {
     e.parseError.clear();
     e.errorLine = 0;
     e.errorCol = 0;
+    adoptScene(e, std::move(v1Scene));
     e.scene = std::move(decl);
     e.flat.clear();
     flattenNodes(e.scene.children, 0, e.flat);
@@ -1483,6 +1530,7 @@ bool parseInto(Editor& e, const std::string& text, std::string& error) {
     if (!parseForEditor(text, e.path, v1Scene, decl, error, errorLine, errorCol)) {
         return false;
     }
+    adoptScene(e, std::move(v1Scene));
     e.scene = std::move(decl);
     e.flat.clear();
     flattenNodes(e.scene.children, 0, e.flat);
@@ -1689,10 +1737,12 @@ void cycleTheme(Editor& e) {
     e.monoAdv = 0.0f;
 }
 
-// 导出当前帧：走的是和 `-o x.png` 同一条路（evaluateScene → Renderer::render → WIC）
+// 导出当前帧：走的是和 `-o x.png` 同一条路（v1::evaluateFrame → Renderer::render → WIC）
 bool exportFrame(Editor& e, const std::string& path, std::string& error) {
-    const int w = std::max(64, static_cast<int>(std::llround(e.scene.canvasW)));
-    const int h = std::max(64, static_cast<int>(std::llround(e.scene.canvasH)));
+    // 画布尺寸用 v1 折出来的那个（§4 的 global.canvas）：和导出 / 播放器同一个数，
+    // `canvas = (1920 * 2, 1080)` 这种算出来的也不会只按字面量猜。
+    const int w = std::max(64, static_cast<int>(std::llround(e.v1Prepared.canvasW)));
+    const int h = std::max(64, static_cast<int>(std::llround(e.v1Prepared.canvasH)));
     DrawList dl;
     if (!evaluateFrame(e, dl, w, h, nullptr)) {
         error = e.evalError;
@@ -2108,7 +2158,7 @@ void runCommand(Editor& e, const std::string& raw) {
         std::snprintf(buf, sizeof buf,
                       "解析通过：节点 %lld · 轨道 %lld · 关键帧 %lld · 时长 %.2f s（%lld 帧）"
                       " · 本帧 %lld 条指令",
-                      static_cast<long long>(e.flat.size()), tracks, keys, e.scene.duration,
+                      static_cast<long long>(e.flat.size()), tracks, keys, e.v1Prepared.duration,
                       e.totalFrames, cmds);
         conPrint(e, buf);
         return;

@@ -19,7 +19,7 @@
 //      唯一的例外是文本缓冲区里「解析不过的那几行」—— 它还没写进磁盘。
 //   2. **界面是一张 DrawList。** 和播放器的 HUD 同一条路：panel / 行 / 关键字 /
 //      播放头全是 rect / roundRect / line / text。不引 UI 框架，不用 GDI 控件。
-//   3. **预览不写第二份。** evaluateScene + Renderer::drawWindow，和播放器、导出同一条路。
+//   3. **预览不写第二份。** v1::evaluateFrame + Renderer::drawWindow，和播放器、导出同一条路。
 //
 // 视觉规格：纸面底 + 实心面板 + 只画横分隔线；墨色三级 + 一个强调色
 // （强调色给播放头**和文本光标**——它们都是「此刻的焦点」）；数字一律等宽。
@@ -37,6 +37,7 @@
 #include "scene/scene_lexer.hpp"
 #include "scene/scene_parser.hpp"
 #include "scene/scene_types.hpp"
+#include "scene/v1/v1_scene.hpp"
 #include "theme.hpp"
 
 namespace mf {
@@ -327,7 +328,14 @@ struct ConsoleState {
 struct Editor {
     // ---- 场景与渲染 ----
     Renderer renderer;
+    // 视图模型（轨道 / 节点表 / 体检 / 节点树在这上面读）。**不是**求值用的那一份：
+    // 预览求值只认下面那棵 v1 语法树（和播放器 / 导出同一条路）。
     scene::SceneDecl scene;
+    // v1 语法树 + 折好的帧表（§6 的键在加载时折成常量）。PreparedScene 里存的是
+    // 「指向 v1Scene 的指针」，所以这两份**必须**是成员、而且每次重新解析都要成对换掉 ——
+    // 换成局部变量就是悬空指针（播放器那边踩过这条，见 player.cpp 的注释）。
+    v1::Scene v1Scene;
+    v1::PreparedScene v1Prepared;
     std::string path;
     std::vector<NodeRef> flat;  // 前序遍历（只读视图）
     int selected = -1;
@@ -589,7 +597,12 @@ void flattenNodes(const std::vector<scene::NodeDecl>& nodes, int depth, std::vec
 long long trackCount(const scene::SceneDecl& scene, long long* keys);
 long long cmdsOf(const Editor& e, const scene::NodeDecl* node);
 
+// 换一份场景：v1 语法树搬进 e.v1Scene，再折一遍帧表（先搬再折 —— PreparedScene 里
+// 存的是指向 v1Scene 的指针）。解析失败时不要调它：失败要保持上一版能跑的。
+void adoptScene(Editor& e, v1::Scene&& scene);
+
 // 求值当前帧（预览、导出、统计共用同一条路）。失败时写 e.evalError。
+// 这条就是播放器 / 导出那条：v1::evaluateFrame + 宿主的颜色角色 + 真字宽。
 bool evaluateFrame(Editor& e, DrawList& out, int widthPx, int heightPx,
                    scene::EvalStats* stats = nullptr);
 
