@@ -29,7 +29,7 @@
 
 - CLI：`.mfscene` **默认**走 v1（`--v1` 退化成兼容开关）；播放器的场景也走 v1；
   编辑器（`--edit` / `--editor-shot` / `--editor-selftest`）**暂留老路**，因为它的改文本 API
-  是基于 v0.2 语法的。
+  是基于 v0.2 语法的。（**过期了**：第 2 段之后编辑器也走 v1 —— 见下面第 2 条 ②。）
 - 内容：删掉 v0.2 的 8 个场景（poster / wave / freefall / tangent.mfscene / book / selfcheck /
   test / hello）和 39 个错误夹具；v1 的样例与 16 个夹具从 `scenes\v1\` 搬到 `scenes\`。
 - 文档：`scenes\README.md` 改成 v1 的支持表；项目 README 顶部加迁移说明，v0.2 的教程章节
@@ -42,27 +42,46 @@
 2. 编辑器迁移，分两段：
    - ① ✅ 已做：`--set-value` / `--set-key` 改走 `v1_surgery.cpp`（认多级属性路径 `paint.color`、
      帧表键值、列表值、`@(表达式)` 的时间；只替换源码那一段，改完解析+链接过了才落盘）。
-   - ② 未做：编辑器窗口里的视图（轨道 / 节点表 / 体检）还在 v0.2 场景模型上。
-     **下一段的工作计划与实测**（2026-12 摸底，别再从零估）：
-     - 耦合面一共约 **130 处**（`scene::NodeDecl` 20 / `TokKind` 13 / `PropDecl` 11 /
-       `SceneDecl` 11 / `Value` 8 / `parseSceneText` 7 / `Keyframe` 5 / 补全名字表 9 …），
-       不是"重写 7000 行"。
-     - **关键发现**：视图只把 `track.isExpr` 当**布尔**用（`editor.cpp` 124/497/564），
-       全项目没有"把表达式格式化成文本"的函数 —— 所以**不需要**把 v1 的 `Expr` AST
-       翻译成 v0.2 的 `Expr`。适配层让 `isExpr = true` 且 `expr` 留空即可。
-     - 做法（推荐）：**写 v1 → 编辑器视图模型的转换器**（约 300 行），编辑器 UI 代码基本不动：
-       1. `v1::Scene` → `scene::SceneDecl`：type/name/line/col/children；
-          attr 的 key 用 `pathText()`（`paint.color`）；值源三种分别映射
-          （表达式 → `isExpr`；帧表 → `Keyframe{time, over, ease, value}`；列表 → `isExpr`）；
-          纯字面量 → `isConstant` + `Value{kind, number/vec/color/text, line, col, endCol}`。
-          `Value.endCol` 复用 `v1_surgery.cpp` 里那个扫描器（找值的结尾）。
-       2. 7 处 `scene::parseSceneText` 换成「v1 解析 + 转换」，诊断用 v1 的文案与行列。
-       3. 预览求值 2 处换成 `prepareScene` + `evaluateFrame`（和播放器同一条路）。
-       4. 高亮/错误定位：把编辑器的 `scene::tokenize` 换成 v1 的 lexer（TokKind 映射）。
-       5. 补全：v1 暴露只读名字表（类型词 / 某类型的属性路径 / 属性枚举词 / 颜色角色 /
-          函数名 / 内建值名）。
-     - 做完 ③ 才有可能：删 `scene_*` 的解析器与求值器（视图模型那几个 struct 会被编辑器
-       继续用，所以它们要**改名搬进编辑器自己的头**，不算"留着 v0.2"）。
+   - ② ✅ 已做（2026-12，五个提交）：编辑器窗口里的视图也搭在 v1 上了。
+     - **适配层**：新增 `src/editor_scene.{hpp,cpp}` —— `v1::Scene` → `scene::SceneDecl`。
+       属性 key 用完整路径（`paint.color`）；值源三种分别映射（字面量 → `isConstant` +
+       `Value{…, line, col, endCol}`；表达式 → `isExpr`，`expr` 留空；列表 → `isExpr`；
+       帧表 → `Keyframe{time, over, ease, value}`）。`endCol` 复用 `v1_surgery.cpp` 里那个
+       值结尾扫描器（新增 `v1::valueSpanInSource`，只有一份扫描规则）。
+     - `editor.cpp` 的 7 处 `scene::parseSceneText` 全部换成「v1 解析 + 链接 + 转换」，
+       诊断文案与行列都是 v1 的；预览求值 2 处换成 `v1::prepareScene` + `v1::evaluateFrame`
+       （和播放器 / 导出同一个入口、同一个宿主角色映射、真字宽）；着色 / 补全的词法换成
+       v1 lexer（`ed::tokenizeForEditor` 做 `TokKind` 映射）。
+     - 补全与着色的词表改读 `v1_names`：类型词 / 某类型的属性路径 / 属性枚举词 / 颜色角色 /
+       函数名 / 内建值名 / 保留字 / 缓动名。`--selftest-v1` 多了 3 项「名字表对账」
+       （160 → **163**），防止那张手写的函数表悄悄和求值层走散。
+     - **留下的账**（第 ③ 段 / 后面再算）：
+       · 节点表的逐节点归因没接 —— v1 的 `EvalStats` 只给总指令数，`perNode` 空着；
+         节点表按「没有归因」显示（标题写明、每行 `—`），不假装每个节点都是 0 条；
+       · `.xmfscene` 的 x 层（`let` / `repeat` / `fn`）不能进编辑器了：它不在 v1 里；
+       · `editor.cpp` 里两个 `*Impl`（命令行版文本手术）已被 `v1_surgery` 取代，
+         留着只因为视图模型还在用 `scene::` 那几个 struct，第 ③ 段连 `scene_*` 一起删。
+     - **下面这段是 2026-12 的摸底与推荐做法**（已按它做完，留着当依据，别再从零估）：
+       - 耦合面一共约 **130 处**（`scene::NodeDecl` 20 / `TokKind` 13 / `PropDecl` 11 /
+         `SceneDecl` 11 / `Value` 8 / `parseSceneText` 7 / `Keyframe` 5 / 补全名字表 9 …），
+         不是"重写 7000 行"。
+       - **关键发现**：视图只把 `track.isExpr` 当**布尔**用（`editor.cpp` 124/497/564），
+         全项目没有"把表达式格式化成文本"的函数 —— 所以**不需要**把 v1 的 `Expr` AST
+         翻译成 v0.2 的 `Expr`。适配层让 `isExpr = true` 且 `expr` 留空即可。
+       - 做法（推荐，已执行）：**写 v1 → 编辑器视图模型的转换器**（约 300 行），
+         编辑器 UI 代码基本不动：
+         1. `v1::Scene` → `scene::SceneDecl`：type/name/line/col/children；
+            attr 的 key 用 `pathText()`（`paint.color`）；值源三种分别映射
+            （表达式 → `isExpr`；帧表 → `Keyframe{time, over, ease, value}`；列表 → `isExpr`）；
+            纯字面量 → `isConstant` + `Value{kind, number/vec/color/text, line, col, endCol}`。
+            `Value.endCol` 复用 `v1_surgery.cpp` 里那个扫描器（找值的结尾）。
+         2. 7 处 `scene::parseSceneText` 换成「v1 解析 + 转换」，诊断用 v1 的文案与行列。
+         3. 预览求值 2 处换成 `prepareScene` + `evaluateFrame`（和播放器同一条路）。
+         4. 高亮/错误定位：把编辑器的 `scene::tokenize` 换成 v1 的 lexer（TokKind 映射）。
+         5. 补全：v1 暴露只读名字表（类型词 / 某类型的属性路径 / 属性枚举词 / 颜色角色 /
+            函数名 / 内建值名）。
+       - 做完 ③ 才有可能：删 `scene_*` 的解析器与求值器（视图模型那几个 struct 会被编辑器
+         继续用，所以它们要**改名搬进编辑器自己的头**，不算"留着 v0.2"）。
 3. 删掉 v0.2 前端代码（`scene_*`：词法 / 解析 / 求值 / 场景模型），以及只在它上面成立的
    `--selftest`。**这三件事做完，才算真正"扔掉 v0.2"**。
 
