@@ -19,6 +19,7 @@
 // ===========================================================================
 
 #include "editor_internal.hpp"
+#include "scene/v1/v1_surgery.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -4826,12 +4827,14 @@ bool runEditorSelfTest(const EditorOptions& opt, std::string& error) {
 
 bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp, int keyIndex,
                         double newTime, std::string& error) {
-    return ed::moveKeyframeInFileImpl(path, nodeAndProp, keyIndex, newTime, error);
+    // 迁移后走 v1 的源码手术（多级属性路径 / 帧表 / 列表）。窗口里那条老路还在，
+    // 等编辑器视图层也搬完再一起删（设计文档 §M1 第 2 条）。
+    return v1::moveKeyframeInFile(path, nodeAndProp, keyIndex, newTime, error);
 }
 
 bool setValueInFile(const std::string& path, const std::string& target, const std::string& text,
                     std::string& error) {
-    return ed::setValueInFileImpl(path, target, text, error);
+    return v1::setValueInFile(path, target, text, error);
 }
 
 }  // namespace mf

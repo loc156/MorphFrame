@@ -217,8 +217,8 @@ morphframe> exit
 ### 4.5 开编辑器（第 3 步：文本编辑器 + 可开关的视图）
 
 ```powershell
-& $exe scenes\tangent.xmfscene --edit                  # 打开就是文本编辑器（+ 命令栏）
-& $exe scenes\tangent.xmfscene --edit --editor-view text,preview,inspector --editor-zoom 1.25
+& $exe scenes\slice-path.mfscene --set-value grow.paint.stroke accent2   # 改一个值（只动源码那一段）
+& $exe scenes\slice-path.mfscene --set-key dash.paint.dashOffset 1 1.5     # 挪一个关键帧
 & $exe scenes\tangent.xmfscene --editor-shot out\ui.png --frame 300 --theme paper   # 无头出图
 & $exe scenes\tangent.xmfscene --editor-selftest       # 自检：打字 / 撤销 / 补全 / 未闭合错误
 ```

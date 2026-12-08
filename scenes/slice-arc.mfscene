@@ -61,7 +61,7 @@ group stage {
   rect swatch {
     .place.at = (-400, 140)
     .place.size = (accent.r * 320, 44)
-    .paint.color = accent2
+    .paint.color = fg
     .stack.alpha = 0.35 + accent.r * 0.65
     .stack.z = 2
   }
