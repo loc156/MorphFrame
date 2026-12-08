@@ -1471,7 +1471,9 @@ void ensureTokens(Editor& e) {
     if (!e.tokensDirty) return;
     e.tokens.clear();
     scene::Diag diag;
-    scene::tokenize(e.src.text, e.tokens, diag);
+    // 词法只有 v1 这一套（editor_scene.cpp 里把 v1 的 tok 映射成编辑器的 TokKind）；
+    // 失败也保留已经切出来的 token —— 敲到一半的字符串不该让整篇代码掉色。
+    (void)tokenizeForEditor(e.src.text, e.tokens, diag);
     e.tokensDirty = false;
 }
 

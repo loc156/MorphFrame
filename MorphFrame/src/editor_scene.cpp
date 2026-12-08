@@ -33,6 +33,7 @@
 #include "scene/v1/v1_ast.hpp"
 #include "scene/v1/v1_dump.hpp"
 #include "scene/v1/v1_eval.hpp"
+#include "scene/v1/v1_lexer.hpp"
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_surgery.hpp"
@@ -418,6 +419,83 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
     toViewModel(scene, path, text, outDecl);
     outScene = std::move(scene);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// 词法：v1 token → 编辑器认的 scene::TokKind
+// ---------------------------------------------------------------------------
+// 编辑器那一侧只按 token 的 kind 上色（editor_views.cpp 的 inkOfToken），所以映射只要
+// **颜色等价**就够，不需要把 v1 的语义带过去。三处「v0.2 没有对应词」的处理：
+//   · `;`（帧表的分隔符）→ Comma：都是标点，都上 Dim 色；
+//   · `^`（幂）→ Star：算术运算符，都上 Dim 色；
+//   · `if` / `and` / `or` / `not` / `over`（§7.5 的五个保留字）→ Ident，**text 原样保留**：
+//     着色和补全都靠词表认它们（v1 那边它们不是「类型词」而是关键字，见 v1_names）。
+namespace {
+
+scene::TokKind mapKind(v1::Tok k) {
+    switch (k) {
+        case v1::Tok::End: return scene::TokKind::End;
+        case v1::Tok::Ident: return scene::TokKind::Ident;
+        case v1::Tok::Number: return scene::TokKind::Number;
+        case v1::Tok::String: return scene::TokKind::String;
+        case v1::Tok::LBrace: return scene::TokKind::LBrace;
+        case v1::Tok::RBrace: return scene::TokKind::RBrace;
+        case v1::Tok::LParen: return scene::TokKind::LParen;
+        case v1::Tok::RParen: return scene::TokKind::RParen;
+        case v1::Tok::LBracket: return scene::TokKind::LBracket;
+        case v1::Tok::RBracket: return scene::TokKind::RBracket;
+        case v1::Tok::Comma: return scene::TokKind::Comma;
+        case v1::Tok::Semi: return scene::TokKind::Comma;  // 见上
+        case v1::Tok::At: return scene::TokKind::At;
+        case v1::Tok::Dot: return scene::TokKind::Dot;
+        case v1::Tok::Assign: return scene::TokKind::Equals;
+        case v1::Tok::Plus: return scene::TokKind::Plus;
+        case v1::Tok::Minus: return scene::TokKind::Minus;
+        case v1::Tok::Star: return scene::TokKind::Star;
+        case v1::Tok::Slash: return scene::TokKind::Slash;
+        case v1::Tok::Percent: return scene::TokKind::Percent;
+        case v1::Tok::Caret: return scene::TokKind::Star;  // 见上
+        case v1::Tok::Lt: return scene::TokKind::Lt;
+        case v1::Tok::Le: return scene::TokKind::Le;
+        case v1::Tok::Gt: return scene::TokKind::Gt;
+        case v1::Tok::Ge: return scene::TokKind::Ge;
+        case v1::Tok::EqEq: return scene::TokKind::EqEq;
+        case v1::Tok::NotEq: return scene::TokKind::Ne;
+        case v1::Tok::KwIf:
+        case v1::Tok::KwAnd:
+        case v1::Tok::KwOr:
+        case v1::Tok::KwNot:
+        case v1::Tok::KwOver: return scene::TokKind::Ident;  // 见上（text 保留原词）
+    }
+    return scene::TokKind::Ident;
+}
+
+}  // namespace
+
+bool tokenizeForEditor(const std::string& text, std::vector<scene::Token>& out, scene::Diag& diag) {
+    std::vector<v1::Token> tokens;
+    v1::LexError error;
+    const bool ok = v1::tokenize(text, tokens, error);
+
+    out.clear();
+    out.reserve(tokens.size());
+    for (const v1::Token& t : tokens) {
+        scene::Token e;
+        e.kind = mapKind(t.kind);
+        e.text = t.text;  // Ident 的名字 / String 的内容 / Number 的原始字面量
+        e.number = t.number;
+        e.line = t.line;
+        e.col = t.col;  // 两边都是 1 起、按码点
+        out.push_back(std::move(e));
+    }
+
+    diag = scene::Diag{};
+    if (!ok) {
+        diag.line = error.line;
+        diag.col = error.col;
+        diag.message = error.message;
+    }
+    return ok;
 }
 
 }  // namespace ed

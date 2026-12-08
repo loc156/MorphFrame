@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "scene/scene_lexer.hpp"  // scene::Token / scene::TokKind（编辑器那套 token 形状）
 #include "scene/scene_types.hpp"
 #include "scene/v1/v1_ast.hpp"
 
@@ -48,6 +49,12 @@ void toViewModel(const v1::Scene& src, const std::string& path, const std::strin
 // `.xmfscene` 的 x 层（let / repeat / fn）**不在 v1 里**，所以编辑器现在只认 `.mfscene`。
 bool parseForEditor(const std::string& text, const std::string& path, v1::Scene& outScene,
                     scene::SceneDecl& outDecl, std::string& error, int& line, int& col);
+
+// 词法（语法着色 + 补全词表用）：v1 lexer 的 token 换成编辑器认的那套 `scene::TokKind`
+// （映射表见 .cpp）。编辑器**没有第二套词法**：着色 / 「文件里出现过的标识符」都走这里。
+// 失败时 diag 里是第一个词法错误，但已经切出来的 token 仍然留下 ——
+// 敲到一半的引号不该让整篇代码当场掉色。
+bool tokenizeForEditor(const std::string& text, std::vector<scene::Token>& out, scene::Diag& diag);
 
 }  // namespace ed
 }  // namespace mf
