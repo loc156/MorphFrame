@@ -294,6 +294,9 @@ void convertNode(const v1::Node& n, const std::string& source, scene::NodeDecl& 
                  int& order, double& maxKeyTime) {
     out.type = n.type;
     out.name = n.name;
+    // §4：匿名 `global` 的默认名就是 `global` —— 节点树显示它，`global.canvas` 这类
+    // 按名定位的操作（视图选中 / 改值目标）也要能找得到。
+    if (out.name.empty() && out.type == "global") out.name = "global";
     out.line = n.line;
     out.col = n.col;
     out.order = order++;

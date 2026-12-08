@@ -31,12 +31,9 @@
 #include <vector>
 
 #include "scene/scene_types.hpp"
+#include "scene/v1/v1_ast.hpp"
 
 namespace mf {
-namespace v1 {
-struct Scene;
-}
-
 namespace ed {
 
 // 把 v1 语法树翻成编辑器视图模型。source 是源码全文（算 endCol 用）。

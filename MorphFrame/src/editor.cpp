@@ -19,6 +19,7 @@
 // ===========================================================================
 
 #include "editor_internal.hpp"
+#include "editor_scene.hpp"
 #include "scene/v1/v1_surgery.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -496,18 +497,22 @@ void collectFindings(Editor& e) {
             const scene::Track& tr = p.track;
             if (tr.isExpr) continue;
 
-            if (p.key == "visible" && tr.isConstant && tr.constant.kind == scene::ValueKind::Word &&
-                tr.constant.text == "off") {
-                e.findings.push_back(Finding{tr.line, "`visible: off` 的节点永远不画（可以删掉）"});
+            // 属性 key 是 v1 的完整路径（`stack.visible` / `stack.alpha`），不是 v0.2 的裸名 ——
+            // 视图模型换了之后这两条体检最容易静默失效，所以在这里写全。
+            if (p.key == "stack.visible" && tr.isConstant &&
+                tr.constant.kind == scene::ValueKind::Word && tr.constant.text == "off") {
+                e.findings.push_back(
+                    Finding{tr.line, "`stack.visible = off` 的节点永远不画（可以删掉）"});
             }
-            if (p.key == "alpha" && tr.isConstant &&
+            if (p.key == "stack.alpha" && tr.isConstant &&
                 tr.constant.kind == scene::ValueKind::Number) {
                 const double v = tr.constant.number.value;
                 if (v >= 0.999) {
-                    e.findings.push_back(Finding{tr.line, "`alpha` 恒为 1（默认就是 1，可以删掉）"});
+                    e.findings.push_back(
+                        Finding{tr.line, "`stack.alpha` 恒为 1（默认就是 1，可以删掉）"});
                 } else if (v <= 0.001) {
                     e.findings.push_back(
-                        Finding{tr.line, "`alpha` 恒为 0（这个节点一直不显示）"});
+                        Finding{tr.line, "`stack.alpha` 恒为 0（这个节点一直不显示）"});
                 }
             }
             if (tr.keys.size() >= 2) {
@@ -603,15 +608,18 @@ bool applyText(Editor& e, const std::string& next, bool save) {
         invalidateTokens(e);
     }
 
+    // 场景前端只有 v1（design\mfscene-v1.md）：解析 → 链接 → 视图模型。
+    // 报错文案与行列都用 v1 的（§11 的源窗口），UI 只认 errorLine / errorCol。
+    v1::Scene v1Scene;  // 第 ③ 步预览求值要用它，先在这儿接住
     scene::SceneDecl decl;
     std::string error;
-    scene::Diag diag;
-    if (!scene::parseSceneText(e.src.text, e.path, decl, error,
-                               endsWithNoCase(e.path, ".xmfscene"), &diag)) {
+    int errorLine = 0;
+    int errorCol = 0;
+    if (!parseForEditor(e.src.text, e.path, v1Scene, decl, error, errorLine, errorCol)) {
         e.parseError = error;
         // 结构化位置：UI 靠它做「点横幅跳到出错那一行」
-        e.errorLine = diag.line;
-        e.errorCol = diag.col > 0 ? diag.col : 1;
+        e.errorLine = errorLine;
+        e.errorCol = errorCol > 0 ? errorCol : 1;
         e.dirty = (e.src.text != e.savedText);
         return false;
     }
@@ -1468,8 +1476,11 @@ bool loadScene(Editor& e) {
 
 // 只重新解析（拖动预览、撤销的中间步骤用；不碰磁盘）
 bool parseInto(Editor& e, const std::string& text, std::string& error) {
+    v1::Scene v1Scene;
     scene::SceneDecl decl;
-    if (!scene::parseSceneText(text, e.path, decl, error, endsWithNoCase(e.path, ".xmfscene"))) {
+    int errorLine = 0;
+    int errorCol = 0;
+    if (!parseForEditor(text, e.path, v1Scene, decl, error, errorLine, errorCol)) {
         return false;
     }
     e.scene = std::move(decl);
@@ -1484,9 +1495,10 @@ bool parseInto(Editor& e, const std::string& text, std::string& error) {
 // 双击改值（数据面板上的那一小块输入框）
 // ===========================================================================
 
-// 按 `节点.属性` 找一个值（给 `--editor-open` 用：无头也能把输入框摆出来看）
+// 按 `节点.属性路径` 找一个值（给 `--editor-open` 用：无头也能把输入框摆出来看）。
+// 节点名里没有点，所以**第一个点**是分界 —— 属性路径自己可以多级（`paint.color`）。
 bool findValueTarget(const Editor& e, const std::string& nodeDotProp, ValueTarget& t) {
-    const std::size_t dot = nodeDotProp.rfind('.');
+    const std::size_t dot = nodeDotProp.find('.');
     if (dot == std::string::npos) return false;
     const std::string nodeName = nodeDotProp.substr(0, dot);
     const std::string propName = nodeDotProp.substr(dot + 1);
@@ -1552,9 +1564,11 @@ bool commitValue(Editor& e) {
         return false;
     }
     // 先确认改完还能解析：不能就把输入框留着，文件一个字都不动
+    v1::Scene v1Scene;
     scene::SceneDecl check;
-    if (!scene::parseSceneText(tmp.text, e.path, check, error,
-                               endsWithNoCase(e.path, ".xmfscene"))) {
+    int errorLine = 0;
+    int errorCol = 0;
+    if (!parseForEditor(tmp.text, e.path, v1Scene, check, error, errorLine, errorCol)) {
         e.ve.error = error;
         return false;
     }
@@ -4540,8 +4554,12 @@ const scene::NodeDecl* findNodeNamed(const std::vector<scene::NodeDecl>& nodes,
 
 }  // namespace
 
-// 命令行版的「双击改值」：`<节点>.<属性>` 或 `<节点>.<属性>@<关键帧序号>`。
+// 命令行版的「双击改值」：`<节点>.<属性路径>` 或 `<节点>.<属性路径>@<关键帧序号>`。
 // 和窗口里改的是同一段源码、同一条校验（改完必须还能解析，否则不动文件）。
+//
+// **注意**：这两个 Impl 已经被 `v1::setValueInFile` / `v1::moveKeyframeInFile` 取代
+// （对外入口直接走那边：多级属性路径 / 帧表 / 列表 / `@(表达式)` 的时间都能认）。留在这里
+// 只为第 ② 段把 v0.2 解析器从编辑器里摘干净；第 ③ 段删 v0.2 时连它们一起删。
 bool setValueInFileImpl(const std::string& path, const std::string& target,
                         const std::string& text, std::string& error) {
     std::string nodeAndProp = target;
@@ -4551,9 +4569,10 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
         nodeAndProp = target.substr(0, at);
         keyIndex = std::atoi(target.c_str() + at + 1);
     }
-    const std::size_t dot = nodeAndProp.rfind('.');
+    // 节点名里没有点，所以**第一个点**是分界（属性路径自己可以多级：paint.color）
+    const std::size_t dot = nodeAndProp.find('.');
     if (dot == std::string::npos || dot == 0 || dot + 1 >= nodeAndProp.size()) {
-        error = "--set-value 的写法是 <节点名>.<属性>[@关键帧序号]，例如 `--set-value title.color ink`";
+        error = "--set-value 的写法是 <节点名>.<属性路径>[@关键帧序号]，例如 `--set-value title.paint.color ink`";
         return false;
     }
     const std::string nodeName = nodeAndProp.substr(0, dot);
@@ -4561,8 +4580,11 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
 
     SourceText src;
     if (!readAllText(path, src, error)) return false;
+    v1::Scene v1Scene;
     scene::SceneDecl scene;
-    if (!scene::parseSceneText(src.text, path, scene, error, endsWithNoCase(path, ".xmfscene"))) {
+    int errorLine = 0;
+    int errorCol = 0;
+    if (!parseForEditor(src.text, path, v1Scene, scene, error, errorLine, errorCol)) {
         return false;
     }
     const scene::NodeDecl* node = findNodeNamed(scene.children, nodeName);
@@ -4612,9 +4634,11 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
         std::printf("没变化：%s 已经是 `%s`\n", target.c_str(), before.c_str());
         return true;
     }
+    v1::Scene checkScene;
     scene::SceneDecl check;
-    if (!scene::parseSceneText(src.text, path, check, error,
-                               endsWithNoCase(path, ".xmfscene"))) {
+    int checkLine = 0;
+    int checkCol = 0;
+    if (!parseForEditor(src.text, path, checkScene, check, error, checkLine, checkCol)) {
         error = "改完解析失败，已放弃（文件没动）：" + error;
         return false;
     }
@@ -4626,9 +4650,10 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
 
 bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndProp, int keyIndex,
                             double newTime, std::string& error) {
-    const std::size_t dot = nodeAndProp.rfind('.');
+    // 同 setValueInFileImpl：节点名里没有点，**第一个点**是分界（属性路径可以多级）
+    const std::size_t dot = nodeAndProp.find('.');
     if (dot == std::string::npos || dot == 0 || dot + 1 >= nodeAndProp.size()) {
-        error = "--set-key 的写法是 <节点名>.<属性>，例如 `--set-key point-b.at 1 4.5`";
+        error = "--set-key 的写法是 <节点名>.<属性路径>，例如 `--set-key point-b.place.at 1 4.5`";
         return false;
     }
     const std::string nodeName = nodeAndProp.substr(0, dot);
@@ -4636,8 +4661,11 @@ bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndP
 
     SourceText src;
     if (!readAllText(path, src, error)) return false;
+    v1::Scene v1Scene;
     scene::SceneDecl scene;
-    if (!scene::parseSceneText(src.text, path, scene, error, endsWithNoCase(path, ".xmfscene"))) {
+    int errorLine = 0;
+    int errorCol = 0;
+    if (!parseForEditor(src.text, path, v1Scene, scene, error, errorLine, errorCol)) {
         return false;
     }
     const scene::NodeDecl* node = findNodeNamed(scene.children, nodeName);
@@ -4678,9 +4706,11 @@ bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndP
                     before.c_str());
         return true;
     }
+    v1::Scene checkScene;
     scene::SceneDecl check;
-    if (!scene::parseSceneText(src.text, path, check, error,
-                               endsWithNoCase(path, ".xmfscene"))) {
+    int checkLine = 0;
+    int checkCol = 0;
+    if (!parseForEditor(src.text, path, checkScene, check, error, checkLine, checkCol)) {
         error = "改完解析失败，已放弃（文件没动）：" + error;
         return false;
     }
