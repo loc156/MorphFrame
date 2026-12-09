@@ -5,8 +5,8 @@
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
 > 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数、子节点和按名覆盖）**
 > 也已落地。**编辑器 / `--set-value` 第一版已接**：编辑器打开 x 源文本、预览走脱糖，
-> 生成节点的数据面板只读；`--set-value` 只改手写节点。`--set-key` 已接 x 手写节点；
-> 编辑器自检第一版仍只跑 m（见 §13 的账）。
+> 生成节点的数据面板只读；`--set-value` / `--set-key` 只改手写节点。
+> `--editor-selftest` 对 x 跑 9 项（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
@@ -248,7 +248,9 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 - `--set-value`：只改**手写节点**的属性（`x::setValueInFile`）；生成节点直接拒绝。
   支持常量和 `@序号` 帧表值。
 - `--set-key`：只改**手写节点**帧表的关键帧时间（`x::moveKeyframeInFile`）；生成节点拒绝。
-- `--editor-selftest`：第一版仍只跑 m（x 的自检后面补）。
+- `--editor-selftest`：对 x 跑 9 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
+  手写属性改值与撤销、生成属性只读。m 的 64 项仍是原来那套。
+- 生成节点的数据面板编辑（源映射）仍未做；生成属性只能改源码。
 - `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
   `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
 - 夹具：`--selftest-x` 用内存用例 + 验收样本；`--check-fixtures` 的 46 条、
@@ -275,8 +277,10 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 7. `--play` 对 x 冒烟：`design\x-layer\template-card.xmfscene` 能读出 4 节点 / 2.00s
    并画出首帧；错误 x 源在窗口里显示 x 诊断，按 R 重读；
 8. `--edit` / `--editor-shot` 对 x 冒烟：`template-card.xmfscene` 能打开、显示 x 源文本、
-   预览 4 节点；`--set-value` 对手写节点（含帧表键）能改，生成节点明确拒绝；
-9. 基线：Release + Debug、189 / 46 / 64 / editor-shot 全绿。
+   预览 4 节点；`--set-value` / `--set-key` 对手写节点能改，生成节点明确拒绝；
+9. `--editor-selftest` 对 x 9 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
+   手写属性改值与撤销、生成属性只读；
+10. 基线：Release + Debug、189 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 
@@ -303,11 +307,11 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 8. `--selftest-x` 59 项（含验收 drawlist / set-value / set-key）+ `--check-fixtures-x` 18 条 + 验收样本；
    `--check` / `--play` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效；
 9. x 编辑器第一版：`--edit` / `--editor-shot` 打开 x 源文本、预览走脱糖；
-   生成节点数据只读；`--set-value` / `--set-key` 支持手写节点。
+   生成节点数据只读；`--set-value` / `--set-key` 支持手写节点；`--editor-selftest` 9 项。
 
 还没做（下一批）：
 
 - 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
-- x 生成节点的数据面板编辑（源映射）、x 编辑器自检；
+- x 生成节点的数据面板编辑（源映射）；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - 节点宏 / 节点引用 / 轨道引用。

@@ -160,7 +160,8 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 `--edit` / `--set-value` 已接 x 第一版：编辑器打开的是 x 源文本，预览用脱糖后的场景；
 数据面板里 repeat / template / inherit 生成的节点和属性只读，手写节点仍可双击改值。
 `--set-value` 只改手写节点的属性；生成节点会明确拒绝。
-`--set-key` 也接 x 手写节点（生成节点拒绝）；编辑器自检第一版仍只跑 m。
+`--set-key` 也接 x 手写节点（生成节点拒绝）；`--editor-selftest` 对 x 跑 9 项
+（x 源文本 / 撤销 / 手写属性改值 / 生成属性只读）。
 语法与决定见 `design\x-layer-v1.md`。
 
 ### 2. 双击进交互模式

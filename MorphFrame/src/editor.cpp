@@ -3893,7 +3893,93 @@ std::string makeSelfTestCopy(const std::string& scenePath, std::string& error) {
     return toUtf8(dest.wstring());
 }
 
+bool selfTestX(const EditorOptions& opt, std::string& error) {
+    SelfTestCopy copy;
+    EditorOptions o = opt;
+    copy.path = makeSelfTestCopy(opt.sceneFile, error);
+    if (copy.path.empty()) {
+        error = "x 编辑器自检没法准备临时副本：" + error;
+        return false;
+    }
+    o.sceneFile = copy.path;
+    Editor e;
+    initEditor(e, o, /*headless=*/true);
+    e.readOnly = false;
+    if (!loadScene(e)) {
+        error = "x 编辑器读不了场景：" + e.loadError;
+        return false;
+    }
+    if (!e.parseError.empty()) {
+        error = "x 编辑器自检要一个能解析的场景：" + e.parseError;
+        return false;
+    }
+
+    const std::string original = e.src.text;
+    const bool originalBom = e.src.bom;
+    Checker c;
+    c.check("x 编辑器：按 x 解析", e.isX);
+    c.check("x 编辑器：脱糖后场景非空", e.v1Scene.countNodes() > 0);
+
+    // 1) 加一行注释：x 源仍然能走 x 前端，并且写盘。
+    const std::string comment = "\n# x 编辑器自检\n";
+    const std::string withComment = original + comment;
+    applyEdit(e, withComment, withComment.size(), original.size(), "", comment);
+    c.check("x 编辑器：注释行写盘", e.parseError.empty() && diskMatches(e));
+    c.check("x 编辑器：撤销回原样", undoEdit(e) && e.src.text == original && diskMatches(e));
+
+    // 2) 跨行的 let 是 x 错误：只留在内存，磁盘不动。
+    const std::string badMacro = "let a = 1 +\n  2\n" + original;
+    applyEdit(e, badMacro, 0, 0, "", "let a = 1 +\n  2\n");
+    c.check("x 编辑器：x 解析错误不写盘",
+            !e.parseError.empty() && diskEquals(e, original, originalBom));
+    c.check("x 编辑器：撤销错误改动", undoEdit(e) && e.src.text == original && diskMatches(e));
+
+    // 3) 手写属性可改；生成属性只读。场景里没有对应目标就跳过，不硬造。
+    ValueTarget staticTarget;
+    for (const NodeRef& ref : e.flat) {
+        if (ref.node->generated) continue;
+        for (const ed::PropDecl& p : ref.node->props) {
+            if (p.generated || !p.track.isConstant || p.track.isExpr) continue;
+            if (p.track.constant.kind != ed::ValueKind::Number) continue;
+            if (findValueTarget(e, ref.node->name + "." + p.key, staticTarget)) break;
+        }
+        if (staticTarget.ok) break;
+    }
+    if (staticTarget.ok) {
+        beginValueEdit(e, staticTarget, 0);
+        e.ve.text = "1.5";
+        const bool changed = commitValue(e) && e.src.text.find("1.5") != std::string::npos;
+        c.check("x 编辑器：手写属性可改", changed && diskMatches(e));
+        c.check("x 编辑器：改值可撤销", undoEdit(e) && e.src.text == original && diskMatches(e));
+    }
+
+    ValueTarget generatedTarget;
+    for (const NodeRef& ref : e.flat) {
+        for (const ed::PropDecl& p : ref.node->props) {
+            if (!p.generated) continue;
+            if (findValueTarget(e, ref.node->name + "." + p.key, generatedTarget)) break;
+        }
+        if (generatedTarget.ok) break;
+    }
+    if (generatedTarget.ok) {
+        beginValueEdit(e, generatedTarget, 0);
+        e.ve.text = "999";
+        const bool denied = !commitValue(e) && !e.ve.error.empty();
+        c.check("x 编辑器：生成属性只读", denied && e.src.text == original && diskMatches(e));
+        e.ve = ValueEdit{};
+    }
+
+    std::printf("x 编辑器自检：%d 项通过，%d 项失败\n", c.pass, c.fail);
+    std::fflush(stdout);
+    if (c.fail > 0) {
+        error = "x 编辑器自检有 " + std::to_string(c.fail) + " 项失败";
+        return false;
+    }
+    return true;
+}
+
 bool selfTest(const EditorOptions& opt, std::string& error) {
+    if (endsWithNoCase(opt.sceneFile, ".xmfscene")) return selfTestX(opt, error);
     SelfTestCopy copy;
     EditorOptions o = opt;
     copy.path = makeSelfTestCopy(opt.sceneFile, error);

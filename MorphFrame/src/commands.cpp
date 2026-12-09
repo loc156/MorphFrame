@@ -900,14 +900,8 @@ int execute(const Options& opt) {
         return renderPacingCard(opt, theme);
     }
 
-    // x 第一版接「读 → 脱糖 → link / 求值 / 出图 / 播放」；编辑器 / 源码手术先不接。
-    const bool xScene = !opt.sceneFile.empty() && endsWithNoCase(opt.sceneFile, ".xmfscene");
-    if (xScene) {
-        if (opt.editorSelfTest) {
-            std::printf("错误：x 编辑器第一版只支持 --edit / --editor-shot；自检仍只跑 m\n");
-            return 1;
-        }
-    }
+    // x 层的专用限制已经在各自的入口里处理：播放器/编辑器自己读 x，源码手术
+    // 只动 x 源里的手写节点（生成节点由 x_surgery 拒绝）。
 
     // 播放器：**自己**读场景，读失败也开窗（画面里显示那条中文错误，改完按 R 重试）。
     if (opt.play) {
