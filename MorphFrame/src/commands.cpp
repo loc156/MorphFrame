@@ -900,14 +900,9 @@ int execute(const Options& opt) {
         return renderPacingCard(opt, theme);
     }
 
-    // x 第一版只接「读 → 脱糖 → link / 求值 / 出图」；窗口和源码手术先不接，
-    // 免得它们把 x 源当成 m 解析（spec §10）。
+    // x 第一版接「读 → 脱糖 → link / 求值 / 出图 / 播放」；编辑器 / 源码手术先不接。
     const bool xScene = !opt.sceneFile.empty() && endsWithNoCase(opt.sceneFile, ".xmfscene");
     if (xScene) {
-        if (opt.play) {
-            std::printf("错误：x 层第一版不支持 --play（先 --check / --desugar / --still）\n");
-            return 1;
-        }
         if (opt.edit || !opt.editorShot.empty() || opt.editorSelfTest) {
             std::printf("错误：x 层第一版不支持编辑器；先 --desugar 出来再编 m\n");
             return 1;

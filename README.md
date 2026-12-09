@@ -19,7 +19,7 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值 + 子节点按名覆盖），见
 > `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 55 项 +
 > `--check-fixtures-x` 18 条。
-> 模板继承模板 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
+> 播放器已接 x；模板继承模板 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
 
 ---
 
@@ -143,18 +143,20 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 任何跨帧状态（缓存、累积、随机数序列）都会让某一帧对不上。以后加特性先过它。
 
 **`.xmfscene`（x 层第一版）**：同语义 + 加载期糖；`--desugar` 展开成规范 m，
-`--check` / `--still` / `--scrub-check` / `--check-frames` 直接对 x 生效：
+`--check` / `--play` / `--still` / `--scrub-check` / `--check-frames` 直接对 x 生效：
 
 ```powershell
 & $exe design\x-layer\fourier-square.xmfscene --desugar | Out-File -Encoding utf8 out\fourier.mfscene
 & $exe design\x-layer\fourier-square.xmfscene --check
+& $exe design\x-layer\fourier-square.xmfscene --play
 & $exe design\x-layer\template-card.xmfscene --still 0.5 --theme paper -o out\card.png
 & $exe design\m-case\fourier-square.mfscene --fmt | Out-File -Encoding utf8 out\fourier-fmt.mfscene
 & $exe --selftest-x                                   # x 前端自检（55 项）
 & $exe --check-fixtures-x                             # x 落盘夹具（18 条）
 ```
 
-`--play` / 编辑器 / `--set-value` 第一版不接 x：先 `--desugar` 出来再走 m。
+`--edit` / `--set-key` / `--set-value` 第一版不接 x：先 `--desugar` 出来再走 m。
+播放器会自己脱糖 `.xmfscene`，按 `R` 重读的也是 x 源。
 语法与决定见 `design\x-layer-v1.md`。
 
 ### 2. 双击进交互模式

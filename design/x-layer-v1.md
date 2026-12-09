@@ -4,7 +4,7 @@
 > `--check` / `--still` / `--scrub-check` / `--check-frames` 已通；验收样本 56 节点 /
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
 > 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数、子节点和按名覆盖）**
-> 也已落地。**没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
+> 也已落地。**没有做**编辑器 / `--set-value` 的 x 接入（见 §13 的账）；x 的 `--play` 已接。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
@@ -237,7 +237,9 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 - `--check`：x 解析 + 脱糖 + 链接；先报 x 错误，再报核心错误。
 - `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast`：
   对 x 走同一条脱糖后的管线；`--ast` / `--link` 打印脱糖后的 m 结构。
-- `--play` / `--edit` / `--editor-shot` / `--set-key` / `--set-value`：第一版对 x 明确报
+- `--play`：播放器直接读 `.xmfscene`，在内部 `parseX → desugar → link → prepare`；
+  按 `R` 重读的仍是 x 源，错误面板显示 x 诊断。
+- `--edit` / `--editor-shot` / `--set-key` / `--set-value`：第一版对 x 明确报
   「不支持」，不假装能用；先 `--desugar` 出来再走 m。
 - `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
   `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
@@ -262,7 +264,9 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 5. 模板样例 `design\x-layer\template-card.xmfscene`（结构版）的 `--check` 0 错、
    `--still` 出图；实例子节点名 `back_title` / `back_sub`，并按原名覆盖 `.text`；
 6. `--check-fixtures-x` 18 条：解析 / 脱糖 / 链接 / 求值四层各有夹具，全部命中；
-7. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
+7. `--play` 对 x 冒烟：`design\x-layer\template-card.xmfscene` 能读出 4 节点 / 2.00s
+   并画出首帧；错误 x 源在窗口里显示 x 诊断，按 R 重读；
+8. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 
@@ -286,11 +290,11 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 7. 第二批：template / inherit（结构模板 + 位置参数 + 默认值），模板体可带普通子节点，
    实例化时加「实例名_」前缀；实例可按模板原名覆盖子节点属性（可嵌套）；
 8. `--selftest-x` 55 项（含验收 drawlist）+ `--check-fixtures-x` 18 条 + 验收样本；
-   `--check` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效。
+   `--check` / `--play` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效。
 
 还没做（下一批）：
 
 - 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
-- `--play` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
+- `--edit` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - 节点宏 / 节点引用 / 轨道引用。

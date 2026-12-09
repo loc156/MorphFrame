@@ -22,7 +22,7 @@
 namespace mf {
 
 struct PlayerOptions {
-    std::string sceneFile;      // 必填：要看的 .mfscene
+    std::string sceneFile;      // 必填：要看的 .mfscene / .xmfscene
     std::string theme = "deep"; // 初始主题（窗口里可以按 T 换）
     double fps = 60.0;
     int width = 1280;  // 客户区初始大小

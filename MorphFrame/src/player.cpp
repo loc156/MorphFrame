@@ -42,6 +42,8 @@
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_scene.hpp"
+#include "scene/x/x_desugar.hpp"
+#include "scene/x/x_parser.hpp"
 #include "text_util.hpp"
 #include "theme.hpp"
 
@@ -146,10 +148,31 @@ bool loadScene(Player& p) {
     }
     // 先解析/链接到**临时**对象，成功才搬进来：读失败时画面要保持上一版能跑的。
     v1::Scene parsed;
-    v1::ParseError perr;
-    if (!v1::parseScene(p.v1Source, parsed, perr)) {
-        p.loadError = v1::formatDiagnostic(p.path, p.v1Source, perr.line, perr.col, perr.message);
-        return false;
+    if (endsWithNoCase(p.path, ".xmfscene")) {
+        x::Scene xparsed;
+        v1::ParseError perr;
+        if (!x::parseX(p.v1Source, xparsed, perr)) {
+            p.loadError = v1::formatDiagnostic(p.path, p.v1Source, perr.line, perr.col,
+                                               perr.message);
+            return false;
+        }
+        x::Result desugared;
+        if (!x::desugar(xparsed, desugared)) {
+            const x::Diag* first = desugared.diags.empty() ? nullptr : &desugared.diags.front();
+            p.loadError = first == nullptr
+                              ? std::string("x 脱糖失败")
+                              : v1::formatDiagnostic(p.path, p.v1Source, first->line,
+                                                     first->col, first->message);
+            return false;
+        }
+        parsed = std::move(desugared.scene);
+    } else {
+        v1::ParseError perr;
+        if (!v1::parseScene(p.v1Source, parsed, perr)) {
+            p.loadError =
+                v1::formatDiagnostic(p.path, p.v1Source, perr.line, perr.col, perr.message);
+            return false;
+        }
     }
     v1::LinkResult link;
     if (!v1::linkScene(parsed, link)) {
@@ -165,6 +188,9 @@ bool loadScene(Player& p) {
     if (p.frame >= p.totalFrames) p.frame = p.totalFrames - 1;
     p.loadError.clear();
     p.evalError.clear();
+    std::printf("播放器：已读 %s（%d 节点，%.2fs）\n", p.path.c_str(), p.v1Scene.countNodes(),
+                p.v1Prepared.duration);
+    std::fflush(stdout);
     return true;
 }
 
