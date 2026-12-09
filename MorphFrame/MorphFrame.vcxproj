@@ -107,11 +107,6 @@
     <ClCompile Include="src\render\image_io.cpp" />
     <ClCompile Include="src\render\renderer_d2d.cpp" />
     <ClCompile Include="src\render\dc_canvas.cpp" />
-    <ClCompile Include="src\scene\scene_eval.cpp" />
-    <ClCompile Include="src\scene\scene_expr.cpp" />
-    <ClCompile Include="src\scene\scene_formula.cpp" />
-    <ClCompile Include="src\scene\scene_lexer.cpp" />
-    <ClCompile Include="src\scene\scene_parser.cpp" />
     <ClCompile Include="src\scene\v1\v1_ast.cpp" />
     <ClCompile Include="src\scene\v1\v1_dump.cpp" />
     <ClCompile Include="src\scene\v1\v1_link.cpp" />
@@ -137,12 +132,6 @@
     <ClInclude Include="src\export_mf.hpp" />
     <ClInclude Include="src\player.hpp" />
     <ClInclude Include="src\poster.hpp" />
-    <ClInclude Include="src\scene\scene_eval.hpp" />
-    <ClInclude Include="src\scene\scene_expr.hpp" />
-    <ClInclude Include="src\scene\scene_formula.hpp" />
-    <ClInclude Include="src\scene\scene_lexer.hpp" />
-    <ClInclude Include="src\scene\scene_parser.hpp" />
-    <ClInclude Include="src\scene\scene_types.hpp" />
     <ClInclude Include="src\scene\v1\v1_ast.hpp" />
     <ClInclude Include="src\scene\v1\v1_dump.hpp" />
     <ClInclude Include="src\scene\v1\v1_lexer.hpp" />

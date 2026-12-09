@@ -646,7 +646,7 @@ int execute(const Options& opt) {
     }
 
     // --set-key / --set-value：改文件的两个文本手术，只做这一件事，不渲染。
-    // （实现还是 v0.2 语法的——编辑器迁移完再一起搬，见设计文档 §M1。）
+    // （实现在 v1_surgery：认多级属性路径 / 帧表 / 列表 / `@(表达式)` 的时间。）
     if (!opt.setKey.empty()) {
         std::string error;
         if (!moveKeyframeInFile(opt.sceneFile, opt.setKey, opt.setKeyIndex, opt.setKeyTime, error)) {
@@ -675,7 +675,7 @@ int execute(const Options& opt) {
     if (opt.selftestV1) return v1::runSelfTest();
     if (opt.checkFixtures) return runCheckFixtures(opt, theme);
 
-    // 编辑器（第 3 步）还是老路：它的改文本 API 基于 v0.2 语法。
+    // 编辑器（第 3 步）：读 / 改 / 截图都走 v1 前端（和播放器、导出同一个入口）。
     const bool editorMode = opt.edit || !opt.editorShot.empty() || opt.editorSelfTest;
     if (editorMode) {
         EditorOptions eop;
