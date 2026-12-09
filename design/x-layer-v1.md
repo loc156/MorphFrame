@@ -5,8 +5,8 @@
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
 > 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数、子节点和按名覆盖）**
 > 也已落地。**编辑器 / `--set-value` 第一版已接**：编辑器打开 x 源文本、预览走脱糖，
-> 生成节点的数据面板只读；`--set-value` / `--set-key` 只改手写节点。
-> `--editor-selftest` 对 x 跑 9 项（见 §13 的账）。
+> 生成属性改的是源模板 / repeat 体 / 实例覆盖（面板标「生成源」）；
+> `--set-value` / `--set-key` 同样改源。`--editor-selftest` 对 x 跑 10 项（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
@@ -242,15 +242,14 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 - `--play`：播放器直接读 `.xmfscene`，在内部 `parseX → desugar → link → prepare`；
   按 `R` 重读的仍是 x 源，错误面板显示 x 诊断。
 - `--edit` / `--editor-shot`：编辑器打开 x 源文本，词法按 `$` 放开；预览 / 节点树 /
-  数据面板走脱糖后的 v1 场景。`repeat` / `template` / `inherit` 生成的节点和属性
-  `generated`，数据面板只读（双击改值 / 拖关键帧会给明确提示）；手写节点仍可改。
-  编辑器保存时 `parseX → desugar → link` 全过才写盘。
-- `--set-value`：只改**手写节点**的属性（`x::setValueInFile`）；生成节点直接拒绝。
-  支持常量和 `@序号` 帧表值。
-- `--set-key`：只改**手写节点**帧表的关键帧时间（`x::moveKeyframeInFile`）；生成节点拒绝。
-- `--editor-selftest`：对 x 跑 9 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
-  手写属性改值与撤销、生成属性只读。m 的 64 项仍是原来那套。
-- 生成节点的数据面板编辑（源映射）仍未做；生成属性只能改源码。
+  数据面板走脱糖后的 v1 场景。`repeat` / `template` / `inherit` 生成属性的
+  `line/col` 已经指向源段；数据面板可以改，标签加「生成源」，改的是源模板 / repeat 体 /
+  实例覆盖（可能影响多个实例）。**拖关键帧**仍只给手写节点。
+- `--set-value` / `--set-key`：手写节点和生成节点都支持；生成节点改源段，消息注明
+  「生成节点源」。`--set-key` 只搬帧表键时间。
+- `--editor-selftest`：对 x 跑 10 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
+  手写属性改值与撤销、生成属性改源与撤销。m 的 64 项仍是原来那套。
+- 实例级 override 自动写入（改一个实例而不动模板）还没做；现在改生成属性就是改源。
 - `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
   `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
 - 夹具：`--selftest-x` 用内存用例 + 验收样本；`--check-fixtures` 的 46 条、
@@ -270,16 +269,16 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
    缺参 / 多参 / 前向 / 重名 / 遮蔽、inherit 覆盖 / 子节点 / 嵌套 / repeat、
    结构模板的前缀 / 重复实例 / 嵌套 / 缺名 / x 语句 / global / 撞名，
    模板子节点按名覆盖 / 嵌套覆盖 / 新子节点 / repeat 覆盖 / 类型不符 / 覆盖体新增，
-   验收 drawlist 四帧 hash，`--set-value` / `--set-key` 手写节点 / 生成节点拒绝。
+   验收 drawlist 四帧 hash，`--set-value` / `--set-key` 手写节点与生成节点改源。
 5. 模板样例 `design\x-layer\template-card.xmfscene`（结构版）的 `--check` 0 错、
    `--still` 出图；实例子节点名 `back_title` / `back_sub`，并按原名覆盖 `.text`；
 6. `--check-fixtures-x` 18 条：解析 / 脱糖 / 链接 / 求值四层各有夹具，全部命中；
 7. `--play` 对 x 冒烟：`design\x-layer\template-card.xmfscene` 能读出 4 节点 / 2.00s
    并画出首帧；错误 x 源在窗口里显示 x 诊断，按 R 重读；
 8. `--edit` / `--editor-shot` 对 x 冒烟：`template-card.xmfscene` 能打开、显示 x 源文本、
-   预览 4 节点；`--set-value` / `--set-key` 对手写节点能改，生成节点明确拒绝；
-9. `--editor-selftest` 对 x 9 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
-   手写属性改值与撤销、生成属性只读；
+   预览 4 节点；`--set-value` / `--set-key` 对手写节点和生成节点都能改源，消息注明来源；
+9. `--editor-selftest` 对 x 10 项：x 解析 / 脱糖、注释写盘与撤销、x 语法错误不写盘、
+   手写属性改值与撤销、生成属性改源与撤销；
 10. 基线：Release + Debug、189 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
@@ -307,11 +306,12 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 8. `--selftest-x` 59 项（含验收 drawlist / set-value / set-key）+ `--check-fixtures-x` 18 条 + 验收样本；
    `--check` / `--play` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效；
 9. x 编辑器第一版：`--edit` / `--editor-shot` 打开 x 源文本、预览走脱糖；
-   生成节点数据只读；`--set-value` / `--set-key` 支持手写节点；`--editor-selftest` 9 项。
+   生成属性改源（面板标「生成源」）；`--set-value` / `--set-key` 支持手写和生成节点；
+   `--editor-selftest` 10 项。
 
 还没做（下一批）：
 
 - 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
-- x 生成节点的数据面板编辑（源映射）；
+- 实例级 override 自动写入（改一个实例而不动模板）、生成属性拖关键帧；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - 节点宏 / 节点引用 / 轨道引用。

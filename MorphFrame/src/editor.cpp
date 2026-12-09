@@ -1634,7 +1634,7 @@ void beginValueEdit(Editor& e, const ValueTarget& t, int clickY) {
     e.ve.endCol = t.endCol;
     e.ve.generated = t.generated;
     e.ve.text = t.text;
-    e.ve.label = t.label;
+    e.ve.label = t.label + (t.generated ? "（生成源）" : "");
     if (t.isColor) {
         v1::colorRoleNames(e.ve.words);
     } else {
@@ -1654,10 +1654,6 @@ void beginValueEdit(Editor& e, const ValueTarget& t, int clickY) {
 
 bool commitValue(Editor& e) {
     if (!e.ve.active) return false;
-    if (e.ve.generated) {
-        e.ve.error = "这是 x 的 repeat / template / inherit 生成的节点；数据面板第一版只读，请改源码";
-        return false;
-    }
     SourceText tmp = e.src;
     std::string before;
     std::string error;
@@ -3956,16 +3952,19 @@ bool selfTestX(const EditorOptions& opt, std::string& error) {
     ValueTarget generatedTarget;
     for (const NodeRef& ref : e.flat) {
         for (const ed::PropDecl& p : ref.node->props) {
-            if (!p.generated) continue;
+            if (!p.generated || !p.track.isConstant || p.track.isExpr) continue;
+            if (p.track.constant.kind != ed::ValueKind::Number) continue;
             if (findValueTarget(e, ref.node->name + "." + p.key, generatedTarget)) break;
         }
         if (generatedTarget.ok) break;
     }
     if (generatedTarget.ok) {
         beginValueEdit(e, generatedTarget, 0);
-        e.ve.text = "999";
-        const bool denied = !commitValue(e) && !e.ve.error.empty();
-        c.check("x 编辑器：生成属性只读", denied && e.src.text == original && diskMatches(e));
+        e.ve.text = "1.5";
+        const bool changed = commitValue(e) && e.src.text.find("1.5") != std::string::npos;
+        c.check("x 编辑器：生成属性改源", changed && diskMatches(e));
+        c.check("x 编辑器：生成属性改源可撤销",
+                undoEdit(e) && e.src.text == original && diskMatches(e));
         e.ve = ValueEdit{};
     }
 

@@ -19,8 +19,8 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值 + 子节点按名覆盖），见
 > `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 59 项 +
 > `--check-fixtures-x` 18 条。v1 另已接窄范围 `math` 公式排版（`design\math-v1.md`）。
-> 播放器已接 x；编辑器 / `--set-value` 也接了第一版（x 源文本可编辑、预览走脱糖，
-> 生成节点的数据面板只读）；模板继承模板 / 节点宏 / 节点引用还没有。
+> 播放器已接 x；编辑器 / `--set-value` 也接了第一版（x 源文本可编辑、预览走脱糖；
+> 生成属性改的是源模板/repeat/实例覆盖，面板标「生成源」）；模板继承模板 / 节点宏 / 节点引用还没有。
 
 ---
 
@@ -158,10 +158,9 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 ```
 
 `--edit` / `--set-value` 已接 x 第一版：编辑器打开的是 x 源文本，预览用脱糖后的场景；
-数据面板里 repeat / template / inherit 生成的节点和属性只读，手写节点仍可双击改值。
-`--set-value` 只改手写节点的属性；生成节点会明确拒绝。
-`--set-key` 也接 x 手写节点（生成节点拒绝）；`--editor-selftest` 对 x 跑 9 项
-（x 源文本 / 撤销 / 手写属性改值 / 生成属性只读）。
+repeat / template / inherit 生成的属性改源（模板 / repeat 体 / 实例覆盖），
+数据面板标「生成源」；拖关键帧仍是手写节点。`--set-value` / `--set-key` 同样改源。
+`--editor-selftest` 对 x 跑 10 项（x 源文本 / 撤销 / 手写属性改值 / 生成属性改源）。
 语法与决定见 `design\x-layer-v1.md`。
 
 ### 2. 双击进交互模式

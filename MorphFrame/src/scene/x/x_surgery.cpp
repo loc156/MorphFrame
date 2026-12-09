@@ -57,19 +57,6 @@ const v1::Attr* findAttr(const std::vector<v1::Attr>& attrs, const std::string& 
     return nullptr;
 }
 
-// 只在**手写节点**里找：repeat / template / inherit 的 body 不递归。
-const Stmt* findSourceNode(const std::vector<StmtPtr>& nodes, const std::string& name) {
-    for (const StmtPtr& stmt : nodes) {
-        if (!stmt || stmt->kind != Stmt::Kind::Node) continue;
-        const std::string effective = stmt->type == "global" && stmt->name.empty()
-                                          ? std::string("global")
-                                          : stmt->name;
-        if (effective == name) return stmt.get();
-        if (const Stmt* hit = findSourceNode(stmt->children, name)) return hit;
-    }
-    return nullptr;
-}
-
 std::size_t nextCodepoint(const std::string& text, std::size_t i) {
     if (i >= text.size()) return text.size();
     const unsigned char c = static_cast<unsigned char>(text[i]);
@@ -189,36 +176,25 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
         error = "场景里没有节点 `" + nodeName + "`";
         return false;
     }
-    if (!node->origin.empty()) {
-        error = "`" + nodeName + "` 是 repeat / template / inherit 生成的节点（" + node->origin +
-                "）；第一版 --set-value 只改手写节点";
-        return false;
-    }
     const v1::Attr* liveAttr = findAttr(node->attrs, attrPath, error);
     if (liveAttr == nullptr) return false;
-    (void)liveAttr;
 
-    const Stmt* sourceNode = findSourceNode(parsed.stmts, nodeName);
-    if (sourceNode == nullptr) {
-        error = "在 x 源码里找不到手写节点 `" + nodeName + "`";
-        return false;
-    }
-    const v1::Attr* sourceAttr = findAttr(sourceNode->attrs, attrPath, error);
-    if (sourceAttr == nullptr) return false;
-
+    // 生成节点也允许改：它的属性 line/col 已经被脱糖器指向**源模板 / repeat 体 /
+    // 实例覆盖那一段**。改的是源，不是某个实例的运行时副本；消息里会注明来源。
+    const bool generated = !node->origin.empty();
     v1::SourceSpan span;
     v1::SpanMode mode = v1::SpanMode::Value;
     if (keyIndex >= 0) {
-        if (sourceAttr->value.kind != v1::ValueSource::Kind::Table) {
+        if (liveAttr->value.kind != v1::ValueSource::Kind::Table) {
             error = "`" + target + "` 不是帧表，去掉 @序号 再改";
             return false;
         }
-        if (keyIndex >= static_cast<int>(sourceAttr->value.keys.size())) {
-            error = "`" + sourceAttr->pathText() + "` 只有 " +
-                    std::to_string(sourceAttr->value.keys.size()) + " 个关键帧（序号从 0 起）";
+        if (keyIndex >= static_cast<int>(liveAttr->value.keys.size())) {
+            error = "`" + liveAttr->pathText() + "` 只有 " +
+                    std::to_string(liveAttr->value.keys.size()) + " 个关键帧（序号从 0 起）";
             return false;
         }
-        const v1::Key& key = sourceAttr->value.keys[static_cast<std::size_t>(keyIndex)];
+        const v1::Key& key = liveAttr->value.keys[static_cast<std::size_t>(keyIndex)];
         if (!key.value) {
             error = "这个关键帧没有值（内部错误）";
             return false;
@@ -227,12 +203,12 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
         if (!v1::valueSpanInSource(source, key.value->line, key.value->col, mode, span, error))
             return false;
     } else {
-        if (sourceAttr->value.kind == v1::ValueSource::Kind::Table) {
-            error = "`" + sourceAttr->pathText() + "` 是帧表，请写成 " + target + "@<序号>";
+        if (liveAttr->value.kind == v1::ValueSource::Kind::Table) {
+            error = "`" + liveAttr->pathText() + "` 是帧表，请写成 " + target + "@<序号>";
             return false;
         }
-        if (!v1::valueSpanInSource(source, sourceAttr->value.line, sourceAttr->value.col, mode,
-                                   span, error))
+        if (!v1::valueSpanInSource(source, liveAttr->value.line, liveAttr->value.col, mode, span,
+                                   error))
             return false;
     }
 
@@ -258,7 +234,8 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
 
     const bool bom = hadBom(path);
     if (!writeSource(path, updated, bom, error)) return false;
-    std::printf("x 改值：`%s` → `%s`（%s）\n", target.c_str(), newText.c_str(), path.c_str());
+    std::printf("x 改值：`%s` → `%s`（%s%s）\n", target.c_str(), newText.c_str(),
+                generated ? "生成节点源：" : "", path.c_str());
     return true;
 }
 
@@ -299,28 +276,19 @@ bool moveKeyframeInFile(const std::string& path, const std::string& target, int 
         error = "场景里没有节点 `" + nodeName + "`";
         return false;
     }
-    if (!node->origin.empty()) {
-        error = "`" + nodeName + "` 是 repeat / template / inherit 生成的节点；"
-                "第一版 --set-key 只改手写节点";
+    const v1::Attr* liveAttr = findAttr(node->attrs, attrPath, error);
+    if (liveAttr == nullptr) return false;
+    const bool generated = !node->origin.empty();
+    if (liveAttr->value.kind != v1::ValueSource::Kind::Table) {
+        error = "`" + liveAttr->pathText() + "` 不是帧表，没有关键帧可挪";
         return false;
     }
-    const Stmt* sourceNode = findSourceNode(parsed.stmts, nodeName);
-    if (sourceNode == nullptr) {
-        error = "在 x 源码里找不到手写节点 `" + nodeName + "`";
+    if (keyIndex < 0 || keyIndex >= static_cast<int>(liveAttr->value.keys.size())) {
+        error = "`" + liveAttr->pathText() + "` 只有 " +
+                std::to_string(liveAttr->value.keys.size()) + " 个关键帧（序号从 0 起）";
         return false;
     }
-    const v1::Attr* sourceAttr = findAttr(sourceNode->attrs, attrPath, error);
-    if (sourceAttr == nullptr) return false;
-    if (sourceAttr->value.kind != v1::ValueSource::Kind::Table) {
-        error = "`" + sourceAttr->pathText() + "` 不是帧表，没有关键帧可挪";
-        return false;
-    }
-    if (keyIndex < 0 || keyIndex >= static_cast<int>(sourceAttr->value.keys.size())) {
-        error = "`" + sourceAttr->pathText() + "` 只有 " +
-                std::to_string(sourceAttr->value.keys.size()) + " 个关键帧（序号从 0 起）";
-        return false;
-    }
-    const v1::Key& key = sourceAttr->value.keys[static_cast<std::size_t>(keyIndex)];
+    const v1::Key& key = liveAttr->value.keys[static_cast<std::size_t>(keyIndex)];
     if (!key.time) {
         error = "这个关键帧没有时间（内部错误）";
         return false;
@@ -354,8 +322,8 @@ bool moveKeyframeInFile(const std::string& path, const std::string& target, int 
 
     const bool bom = hadBom(path);
     if (!writeSource(path, updated, bom, error)) return false;
-    std::printf("x 移关键帧：`%s`[%d] → %g（%s）\n", target.c_str(), keyIndex, newTime,
-                path.c_str());
+    std::printf("x 移关键帧：`%s`[%d] → %g（%s%s）\n", target.c_str(), keyIndex, newTime,
+                generated ? "生成节点源：" : "", path.c_str());
     return true;
 }
 

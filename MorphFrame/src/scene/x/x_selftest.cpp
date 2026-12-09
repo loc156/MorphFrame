@@ -428,12 +428,16 @@ void expectSetValueSurgery() {
         return;
     }
     error.clear();
-    const bool rejected = !x::setValueInFile(file, "r0.paint.color", "accent", error);
-    const bool unchanged = read() == repeatSource;
-    if (rejected && unchanged) {
-        pass("x set-value 生成节点拒绝");
+    if (!x::setValueInFile(file, "r0.paint.color", "accent", error)) {
+        fail("x set-value 生成节点改源", "改值失败：" + error);
+        fs::remove(file, ec);
+        return;
+    }
+    const std::string changedRepeat = read();
+    if (changedRepeat.find(".paint.color = accent") == std::string::npos) {
+        fail("x set-value 生成节点改源", "repeat 源里的 color 没改");
     } else {
-        fail("x set-value 生成节点拒绝", rejected ? "文件被改了" : "没有拒绝生成节点");
+        pass("x set-value 生成节点改源");
     }
 
     const std::string keySource =
@@ -477,12 +481,16 @@ void expectSetValueSurgery() {
         return;
     }
     error.clear();
-    const bool keyRejected = !x::moveKeyframeInFile(file, "r0.stack.alpha", 1, 1.5, error);
-    const bool keyUnchanged = read() == keyRepeat;
-    if (keyRejected && keyUnchanged) {
-        pass("x set-key 生成节点拒绝");
+    if (!x::moveKeyframeInFile(file, "r0.stack.alpha", 1, 1.5, error)) {
+        fail("x set-key 生成节点改源", "移关键帧失败：" + error);
+        fs::remove(file, ec);
+        return;
+    }
+    const std::string keyRepeatAfter = read();
+    if (keyRepeatAfter.find("@1.5 1") == std::string::npos) {
+        fail("x set-key 生成节点改源", "repeat 源里没看到 @1.5 1");
     } else {
-        fail("x set-key 生成节点拒绝", keyRejected ? "文件被改了" : "没有拒绝生成节点");
+        pass("x set-key 生成节点改源");
     }
     fs::remove(file, ec);
 }
