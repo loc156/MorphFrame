@@ -110,8 +110,8 @@ void checkGroupingAudit() {
     // 于是"我顺手调整了分组"这件事不可能悄悄发生。
     const std::vector<std::string> known = {
         "from", "to",                                 // place.* 但只有 line 有
-        "font", "fontSize", "lineHeight", "align",    // type.* 但只有 text 有
-        "valign", "anchor", "lines"                   //   （§5.1 自己说明了 type.* 是例外）
+        "font", "lineHeight", "align",                // type.* 但只有 text 有
+        "valign", "lines"                             //   （§5.1 自己说明了 type.* 是例外）
     };
 
     const std::vector<std::string> got = auditGroupingRule();
@@ -1450,6 +1450,35 @@ void checkSceneEvalSection() {
             }
         }
     }
+
+    // 29b) math：公式排版至少产出文本 run 和一条分数规则线
+    {
+        const char* src =
+            "math m {\n .place.at = (10, 10)\n .type.fontSize = 32\n"
+            " .formula = \"frac(1, 2) + x^2\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "math 排版", err.c_str());
+        } else {
+            bool hasText = false;
+            bool hasRule = false;
+            for (const Cmd& c : cmds) {
+                if (c.kind == CmdKind::Text) hasText = true;
+                if (c.kind == CmdKind::Rect) hasRule = true;
+            }
+            if (!hasText || !hasRule) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 期望文本 + 分数规则线，得到 %d 条指令\n", "math 排版",
+                            static_cast<int>(cmds.size()));
+            } else {
+                std::printf("  PASS %-24s %d 条指令（文本 + 分数线）\n", "math 排版",
+                            static_cast<int>(cmds.size()));
+            }
+        }
+    }
 }
 
 void checkEvalSection() {
@@ -1810,7 +1839,15 @@ int runSelfTest() {
         {"不认识的类型", "foo a { }\n", {{Severity::Error, "不认识的节点类型 foo"}}},
         {"死词 roundrect", "roundrect a { }\n", {{Severity::Error, "roundrect"}}},
         {"死词 glow", "glow a { }\n", {{Severity::Error, "不认识的节点类型 glow"}}},
-        {"留词 math", "math a { }\n", {{Severity::Note, "认识但未实现"}}},
+        {"math 正常",
+         "math m { .place.at = (0, 0) .formula = \"frac(1, 2)\" .paint.color = fg }\n", {}},
+        {"math 缺 formula", "math m { .place.at = (0, 0) .paint.color = fg }\n",
+         {{Severity::Error, "没有 .formula"}}},
+        {"math 缺 color", "math m { .place.at = (0, 0) .formula = \"x\" }\n",
+         {{Severity::Error, "没有 paint.color"}}},
+        {"math 无 size",
+         "math m { .place.at = (0, 0) .place.size = (1, 1) .formula = \"x\" .paint.color = fg }\n",
+         {{Severity::Error, "不认识的属性 .place.size"}}},
         {"留词 particles", "particles a { }\n", {{Severity::Note, "认识但未实现"}}},
     };
     for (const Case& c : typeCases) runCase(c);

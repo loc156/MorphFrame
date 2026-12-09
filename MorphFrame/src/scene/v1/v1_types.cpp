@@ -73,7 +73,7 @@ const std::map<std::string, AttrTypeInfo>& attrTypes() {
         }
 
         // ---- 字符串 ----
-        for (const char* p : {"text", "format"}) {
+        for (const char* p : {"text", "format", "formula"}) {
             add(p, AttrType::String);
         }
 

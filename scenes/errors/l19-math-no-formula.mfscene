@@ -1,0 +1,2 @@
+﻿# expect: math 没有 .formula
+math m { .paint.color = fg }

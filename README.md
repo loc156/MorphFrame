@@ -18,7 +18,7 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > **x 层第一版（2026-12）**：`.xmfscene` 支持 `let` / 表达式 `fn` / `repeat`（计数 / 值列表 /
 > 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值 + 子节点按名覆盖），见
 > `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 57 项 +
-> `--check-fixtures-x` 18 条。
+> `--check-fixtures-x` 18 条。v1 另已接窄范围 `math` 公式排版（`design\math-v1.md`）。
 > 播放器已接 x；编辑器 / `--set-value` 也接了第一版（x 源文本可编辑、预览走脱糖，
 > 生成节点的数据面板只读）；模板继承模板 / 节点宏 / 节点引用还没有。
 

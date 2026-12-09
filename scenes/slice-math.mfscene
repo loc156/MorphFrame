@@ -1,0 +1,42 @@
+# ===========================================================================
+# slice-math.mfscene —— math 节点（窄范围公式排版）
+# ===========================================================================
+# 语法：frac(a,b) / sqrt(x) / x^2 / x_1 / ∫_0^1 / ∑_{i=1}^{n}
+# 字符串里的反斜杠要写成 \\；不想写就全用老写法。
+#
+#   MorphFrame.exe scenes\slice-math.mfscene --check
+#   MorphFrame.exe scenes\slice-math.mfscene --still 0.5 --theme paper -o out\math.png
+# ===========================================================================
+
+global {
+  .canvas = (1100, 700)
+  .duration = 2
+}
+
+math fraction {
+  .place.at = (80, 60)
+  .type.fontSize = 34
+  .formula = "frac(1, 2) + sqrt(2) + x^2 + x_1"
+  .paint.color = fg
+}
+
+math sum {
+  .place.at = (80, 180)
+  .type.fontSize = 34
+  .formula = "∑_{i=1}^{n} i = frac(n(n + 1), 2)"
+  .paint.color = fg
+}
+
+math integral {
+  .place.at = (80, 320)
+  .type.fontSize = 34
+  .formula = "∫_0^1 frac(dx, 1 + x^4)"
+  .paint.color = fg
+}
+
+math latexish {
+  .place.at = (80, 470)
+  .type.fontSize = 34
+  .formula = "\\frac{1}{2} + \\sqrt{x} + \\pi"
+  .paint.color = fg
+}

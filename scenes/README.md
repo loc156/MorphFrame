@@ -53,19 +53,20 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 
 ## 求值层的样例分片
 
-`slice-rect` / `slice-shapes` / `slice-text` / `slice-path` / `slice-path-fn` / `slice-arc` / `slice-gradient` / `slice-gradient-anim` / `slice-clip` / `slice-blur` 十个文件各只用一个子集，
+`slice-rect` / `slice-shapes` / `slice-text` / `slice-path` / `slice-path-fn` / `slice-arc` / `slice-gradient` / `slice-gradient-anim` / `slice-clip` / `slice-blur` / `slice-math` 十一个文件各只用一个子集，
 是"v1 真的能出一帧图"的证据，也是 `--scrub-check` 的夹具。
 
 **求值层支持**（其余一律报「提示：还没实现」，不静默少画）：
 
 | 项 | 范围 |
 |---|---|
-| 节点类型 | `global`（canvas / duration）、`group`、`rect`、`ellipse`、`line`、`text`、`path` |
+| 节点类型 | `global`（canvas / duration）、`group`、`rect`、`ellipse`、`line`、`text`、`path`、`math` |
 | `place.*` | `at` `pivot` `rot` `scale`；`size` 只给**有盒子**的类型（rect / ellipse / 可选 text）；`from` / `to` 只给 line |
 | `paint.*` | `color` `stroke` `width` `cap` `join` `progress` `dash`（`(段, 间隔)` 或 `[6,2,1,2]` 点划线）`dashOffset` `arrow` `arrowSize`（哪些类型有，见 §9.2） |
 | `stack.*` | `alpha` `visible` `layer` `z` `clip`（clip 只作用于**子节点**，载体是 `rect` / `ellipse` / `path` 自己的轮廓，圆角与旋转都算准，§10）、`blur`（节点级高斯模糊，半径按**屏幕像素**，§D·D2） |
 | `rect` | `radius`（夹到 `min(w,h)/2`） |
 | `text` | `type.font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines`、`text` / `format`、`value` |
+| `math` | `formula`（一行公式：`frac(a,b)` / `sqrt(x)` / `^` `_` / `∫` `∑` `∏`，详见 `design\math-v1.md`）、`type.fontSize`、`type.anchor`、`paint.color`；固定 Cambria Math，不伸缩括号、不换行 |
 | `path` | `points`（列表）或 `count` + `point`（点函数，值里可引用 `i` 与 `u`）、`closed`、`smooth`（Catmull-Rom）、`tension`；**`paint.*` 属性值**里可引用 `len`（总弧长）与 `head`（= len × progress） |
 | 渐变 | `paint.gradient` = linear / radial（+ `color2` 两个色标）、`gradientFrom` / `gradientTo` / `gradientCenter` / `gradientRadius`、`gradientUnits` = object / user。**只作用于填充**，描边永远纯色（§A2）；radial 在非方盒里会拉成椭圆（期望行为） |
 | 语义 | 变换 rotate→scale→translate（rect/ellipse pivot 默认盒心，其余 (0,0)）、alpha 沿树相乘、`visible=off` 跳子树、z/layer 全局排序、行距 = 字号 × lineHeight、`\n` 分行、`lines` 只画前 N 行但块高按全部、模板 `{{ }}` 与 `{v}{名字}{t}{frame}{fps}`、`progress` 沿弧长裁剪、`dash` 沿弧长拆段、箭头是 V 线并跟着可见末端 |
@@ -76,7 +77,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 （`D3D11 → ID2D1DeviceContext`，D1 三条账单都已付）。预览窗里那张图因此多一次 CPU 往返
 （D1 实测 2–8ms/帧），换来「窗口里看到的」和「导出那张」是同一张。
 
-**还没做**：`math` / `particles`、`path` 的点函数 `.point(i)`（§13.9 仍悬挂）。
+**还没做**：`particles`；`math` 目前只做窄范围一行公式（见 `design\math-v1.md`）。
 
 `line` 上**没有**渐变属性（G8 已收口：渐变只给填充，而 line 只有墨；要渐变就画一条 path）。
 
@@ -105,7 +106,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 | `e16-junk-after-value` | 值的边界（漏运算符） |
 | `l17-unknown-node` | §9.1 不认识的节点类型（附候选清单） |
 | `l18-dead-word` | §D3 `glow` 是 v1 删掉的词：报「不认识」，但附一句「改用 stack.blur」 |
-| `l19-reserved-math` | §11 `math` 认识但未实现（和「不认识」分开报） |
+| `l19-math-no-formula` | `math` 必须有 `.formula`（和「不认识」分开报） |
 | `l20-reserved-particles` | §11 `particles` 认识但未实现 |
 | `l21-unknown-attr` | §9.2 不认识的属性（`paint.*`） |
 | `l22-text-no-stroke` | §B1 `text` 没有 `paint.stroke` ——「不认识的属性（text 没有它）」+ 文字只有墨 |

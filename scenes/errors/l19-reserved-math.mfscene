@@ -1,2 +1,0 @@
-# expect: 节点类型 math 认识但未
-math m { .formula = "x" }

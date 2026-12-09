@@ -19,6 +19,7 @@
 #include "scene/v1/v1_scene.hpp"
 
 #include "scene/v1/v1_path.hpp"
+#include "scene/v1/v1_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +52,10 @@ bool isHandledAttr(const std::string& type, const std::string& path) {
         path == "stack.layer" || path == "stack.z" || path == "stack.clip" ||
         path == "stack.blur") {
         return true;
+    }
+    if (type == "math") {
+        return path == "formula" || path == "type.fontSize" || path == "type.anchor" ||
+               path == "paint.color";
     }
     if (type == "rect") {
         return path == "place.size" || path == "radius" || path == "paint.color" ||
@@ -435,7 +440,7 @@ struct Item {
             return;
         }
         if (n.type != "group" && n.type != "rect" && n.type != "ellipse" && n.type != "line" &&
-            n.type != "text" && n.type != "path") {
+            n.type != "text" && n.type != "path" && n.type != "math") {
             rep_.add(n.line, n.col, false,
                      "节点类型 " + n.type + " 在求值层还没实现（支持表见 scenes\\v1\\README.md）");
             return;  // 整棵子树都不画：静默少画比报错更糟
@@ -584,6 +589,8 @@ struct Item {
             drawStroked(n, world, alpha, std::move(geom), true);
         } else if (n.type == "text") {
             evalText(n, world, alpha);
+        } else if (n.type == "math") {
+            evalMath(n, world, alpha);
         } else if (n.type == "path") {
             evalPath(n, world, alpha);
         }
@@ -873,6 +880,79 @@ struct Item {
         }
         lines.push_back(cur);  // 末尾没有换行时也要收最后一行（§B2·1：只按 \n 分行）
         return lines;
+    }
+
+    void evalMath(const Node& n, const Mat3x2& world, double alpha) {
+        const Attr* formulaAttr = n.findAttr("formula");
+        if (formulaAttr == nullptr) {
+            rep_.add(n.line, n.col, true, "math 没有 .formula（公式字符串是唯一内容）");
+            return;
+        }
+        const std::string formula = attrString(*formulaAttr);
+        const double sizePx = number(n, "type.fontSize", 32.0);
+        if (!(sizePx > 0.0)) {
+            rep_.add(n.line, n.col, true, "math 的 type.fontSize 要大于 0");
+            return;
+        }
+        DColor ink;
+        if (!color(n, "paint.color", ink)) {
+            rep_.add(n.line, n.col, true, "math 没有 paint.color（文字无默认色）");
+            return;
+        }
+        if (!std::isfinite(alpha)) {
+            rep_.add(n.line, n.col, false, "这一帧算出了 NaN，节点没有画（§7.4）");
+            return;
+        }
+        if (metrics_ == nullptr) {
+            rep_.add(n.line, n.col, true, "math 需要文字度量（TextMetrics）");
+            return;
+        }
+
+        math::Options opts;
+        opts.fontSize = static_cast<float>(sizePx);
+        opts.metrics = metrics_;
+        opts.family = "Cambria Math";
+        math::Layout layout;
+        std::string error;
+        if (!math::layoutFormula(formula, opts, layout, error)) {
+            rep_.add(formulaAttr->line, formulaAttr->col, true, "math 公式排版失败：" + error);
+            return;
+        }
+
+        const DVec2 anchor = vector(n, "type.anchor", DVec2{0.0f, 0.0f});
+        const float left = -anchor.x * layout.width;
+        const float top = -anchor.y * (layout.ascent + layout.descent);
+        const float baseline = top + layout.ascent;
+        const DColor inkAlpha = withAlpha(ink, alpha);
+
+        for (const math::Rule& rule : layout.rules) {
+            Cmd c;
+            c.kind = CmdKind::Rect;
+            c.xform = world;
+            c.box = Rect{left + rule.x, baseline + rule.y, rule.w, rule.h};
+            c.hasFill = true;
+            c.fill = inkAlpha;
+            emitCmd(n, std::move(c));
+        }
+        for (const math::Run& run : layout.runs) {
+            if (run.text.empty()) continue;
+            Cmd c;
+            c.kind = CmdKind::Text;
+            c.xform = world;
+            c.box = Rect{left + run.x, baseline + run.baseline - run.size * 0.78f, 0.0f,
+                         run.size * 1.2f};
+            c.text = run.text;
+            c.fontSize = run.size;
+            c.family = "Cambria Math";
+            c.align = 0;
+            c.valign = 0;
+            c.autoSize = true;
+            c.italic = run.italic;
+            c.noWrap = true;
+            c.hasFill = true;
+            c.fill = inkAlpha;
+            emitCmd(n, std::move(c));
+        }
     }
 
     void evalText(const Node& n, const Mat3x2& world, double alpha) {

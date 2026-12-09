@@ -79,23 +79,23 @@ global [名字] {
 
 > **出现在两个以上类型里的属性进组（`place` / `paint` / `stack` / `type`）；只在一个类型里出现的属性平铺。**
 
-- 规则可机械检查，不用逐条判 —— 落地时机器真查了一遍，抓到 9 处例外，见本节末「已记账的例外」。
+- 规则可机械检查，不用逐条判 —— 落地时机器真查了一遍，抓到 7 处例外，见本节末「已记账的例外」。
 - 四个组：
   - `place.*`：`at` `size` `pivot` `rot` `scale` `from` `to`
   - `paint.*`：`color` `color2` `gradient` `gradientFrom` `gradientTo` `gradientCenter` `gradientRadius` `gradientUnits` `stroke` `width` `cap` `join` `dash` `dashOffset` `arrow` `arrowSize` `progress`
   - `stack.*`：`alpha` `visible` `layer` `z` `clip` `blur`
-  - `type.*`：`font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines` —— **今天只有 `text` 用它，按本规则够不着**；开组只靠 §10 代价 3 的那句预告，`math` 回来后才由本规则补上支撑（附录 B·B1）。
+  - `type.*`：`font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines` —— `fontSize` / `anchor` 现在由 `text` + `math` 两个类型用；其余五个仍只有 `text`，开组只靠 §10 代价 3 的预告（附录 B·B1）。
 
   `progress` 因为同时出现在 `line` 与 `path` 而进组，暂归 `paint`（附录 A·A7）。
 - 平铺的例子：`radius` `points` `count` `closed` `smooth` `tension` `text` `format` `value` `formula`（`value` 可带命名子属性 `.value.<名字>`，见附录 B·B3）
 - 属性路径允许 **N 级**（`.a.b.c = …`），从第一天就这样，避免以后迁移。
 
-**已记账的例外（9 处，实现期机器查出）**
+**已记账的例外（7 处，实现期机器查出）**
 
 | 属性 | 实际出现 | 现状 | 判定 |
 |---|---|---|---|
 | `from` / `to` | 只有 `line` | `place.from` / `place.to` | **命名归属优先**：它们和 `at` / `pivot` 同属「几何位置」一族，`path` 的点段表（§9.4 留的口子）将来也用这对名字；平铺成 `.from` / `.to` 会丢掉「这词属于位置」这个信息，还会动到 A7「前缀只给会撞的词」那一笔账 |
-| `font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines` | 只有 `text` | `type.*` | 上面已说明：靠 §10 代价 3 的预告开组，`math` 回来后由本规则补上支撑 |
+| `font` `lineHeight` `align` `valign` `lines` | 只有 `text` | `type.*` | 上面已说明：靠 §10 代价 3 的预告开组；`math` 只用 `fontSize` / `anchor`，不碰这几个 |
 
 - 用法定死：**这条规则约束的是"新增属性"，老词按上表记账、不再搬家。**
 
@@ -380,7 +380,7 @@ group card {
 - **`--set-value` / `--set-key`** 的 target 改为 `节点.属性路径`，按**第一个**点切分。
 - 一行多语句之后，"一行一句"降级为风格约定，由文档 + `--fmt` 管。
 - **`--desugar` / `--fmt` 对颜色分量必须保精度**（最短往返十进制）：`rgba(127.5,…)` 打印成 `rgba(127,…)` 就等于脱糖改了语义，§1 的"可机械执行"当场失效。
-- `--check` 要区分**"不认识"**与**"认识但未实现"**（`conic`、`triangle`、`math`、`particles` 这一类留词）。
+- `--check` 要区分**"不认识"**与**"认识但未实现"**（`conic`、`triangle`、`particles` 这一类留词）。
 
 ---
 
@@ -417,7 +417,9 @@ group card {
 15. ✅ 已结：C = 不做组级离屏合成，只做节点级滤波缓冲（附录 D·D1）；B 仍按 A6 不做。
 16. `width > 2×radius` 时圆角描边的退化行为——待实测现有后端后写死。
 17. `progress` 的归组：它同时出现在 `line` 与 `path`，按 §5.1 必须进组，**暂归 `paint`**，将来若有更合适的组再搬。
-18. **`math` 在 v1 不实现**（`--check` 报"未实现"），**后继方向 = 重做渲染**，不是永久不做。现在的问题不止缺符号：公式靠逐原子量宽 + 手画横线，字体角色只有 `Segoe UI` / `Consolas`，符号靠系统回退。重做前要先回答两件事：数学字体从哪来（系统 `Cambria Math`，还是打包一个 OFL 字体）、伸缩括号与大号运算符做到哪一步。**在此之前 `text` 不许长出半套公式能力**（上下标、分数语法），否则重做时两套并存。
+18. **`math` 第一版已落地（窄范围，见 `design\math-v1.md`）**：一行公式、分数、上下标、
+    根号、`∫` / `∑` / `∏` 巨算符，字体固定 Cambria Math；仍不做完整 LaTeX、多行、
+    伸缩括号。`text` 仍然不长公式语法（公式字符串只属于 `math`）。
 19. **字体族名点名**（`font = "族名"`）：v1 词表闭合在 `body` / `mono`，真有内容要点名再加；回退链属主题契约（宿主侧），不进语言。
 20. **大 N 粒子**（舞台级，几百个）：v1 写不出来（§12 无循环、表达式内无列表，§9.3）；等 x 层 `repeat`。`particles` 是留词（§11），不是死词。
 21. **`blur` 的语义细节**：`clip` 与 `blur` 的先后（**先裁后糊**）、半径单位（**屏幕像素**）、半径 → 标准差（σ = r/2）**已在实现时写死并记进 D2 的表**；**只剩"半径上限"没定**（同 A4 的拆段上限，属"上限"清单）。
@@ -629,7 +631,8 @@ text     place.at place.size place.pivot place.rot place.scale
 - 旧 `anchor` 是 `left-top` 这类九宫格词；§8 禁 `-` 之后写不出来，本记录改成归一化向量。
 - 旧文字 `color` 默认 `ink`；本记录按 A2 取消默认色（book 里 176 个节点本来就全都显式写了色）。
 - 旧 `format` 只有一个槽、写不了字面 `{`；本记录加命名槽和 `{{` / `}}`。
-- 旧 `math` 是独立类型（`formula` + `lines` + 多行）；本记录挂起（§13.18），`lines` 归 `type.*`。
+- 旧 `math` 是独立类型（`formula` + `lines` + 多行）；v1 仍独立，但只做窄范围一行公式
+  （§13.18、`design\math-v1.md`），`lines` 归 `type.*`。
 
 ---
 
@@ -637,7 +640,7 @@ text     place.at place.size place.pivot place.rot place.scale
 
 > 同附录 A / B 的口径：记"为什么"和"边界"，不复述语法细节。
 > 一句话：**`dim` / `angle` / `ticks` / `grid` / `brace` 一律不进核心 v1**——前四个不迁移，`brace` 不新增；词表状态是**死**，写了报"不认识"，不是 §11 的"认识但未实现"。
-> `math` 不属本类（§13.18：挂起，后继方向 = 重做渲染）。旧 docs 的"封闭节点 / C++ 里摊开的黑盒"（旧 §5.6 / §5.8）本记录不继承。
+> `math` 不属本类（它是独立类型，窄范围实现见 §13.18 / `design\math-v1.md`）。旧 docs 的"封闭节点 / C++ 里摊开的黑盒"（旧 §5.6 / §5.8）本记录不继承。
 
 ## C1. 为什么删
 

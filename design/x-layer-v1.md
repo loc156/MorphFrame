@@ -251,7 +251,7 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 - `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
   `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
 - 夹具：`--selftest-x` 用内存用例 + 验收样本；`--check-fixtures` 的 46 条、
-  `--selftest-v1` 的 185 条**不动**。
+  `--selftest-v1` 的 189 条**不动**。
 
 ## 11. 验收（第一版结果）
 
@@ -275,7 +275,7 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
    并画出首帧；错误 x 源在窗口里显示 x 诊断，按 R 重读；
 8. `--edit` / `--editor-shot` 对 x 冒烟：`template-card.xmfscene` 能打开、显示 x 源文本、
    预览 4 节点；`--set-value` 对手写节点（含帧表键）能改，生成节点明确拒绝；
-9. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
+9. 基线：Release + Debug、189 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 

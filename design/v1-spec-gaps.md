@@ -95,7 +95,7 @@
      与 `scene_types.hpp`（6160 行），vcxproj 同步；`editor.cpp` 里那两个 `*Impl` 同批删掉。
    - **这三件事做完，才算真正"扔掉 v0.2"** —— 现在 `src\scene\` 下只剩 `v1\`。
      `--selftest`（v0.2 前端自检）早就随它的场景一起删了；现在的守门人是
-     `--selftest-v1`（185 项）+ `--check-fixtures`（46）+ `--editor-selftest`（64）。
+     `--selftest-v1`（189 项）+ `--check-fixtures`（46）+ `--editor-selftest`（64）。
      测试轮又给求值层 / link 补了 20 项，另见 `design\v1-test-round.md`。
 
 **收口之后又修的一笔（`06b4424`）**：改值只替换「这个值在源码里占的那一段」，而那一段有两处

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "scene/v1/v1_dump.hpp"   // formatDiagnostic（诊断要带源窗口）
+#include "scene/v1/v1_math.hpp"   // math 公式的链接期语法校验
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_table.hpp"
 #include "scene/v1/v1_types.hpp"
@@ -52,16 +53,15 @@ const char* deadHint(const std::string& name) {
 }
 
 const char* unimplementedHint(const std::string& name) {
-    if (name == "math") return "math 在 v1 不实现，后继方向是重做渲染（§13.18）";
     if (name == "particles") return "particles 是留词，等 x 层 repeat（附录 D·D5、§13.20）";
     return nullptr;
 }
 
 // 留词 + 死词的名字。补全里要看得见它们（写下去会得到上面两条 hint）。
 // 只在 reservedTypeWords() 里用；和 hint 函数放在一起，加词时只改这一处。
-const char* const kReservedTypes[] = {"math",      "particles", "roundrect", "curve", "plot",
-                                      "grid",      "ticks",     "dim",       "angle", "brace",
-                                      "glow"};
+const char* const kReservedTypes[] = {"particles", "roundrect", "curve", "plot",
+                                      "grid",      "ticks",     "dim",   "angle",
+                                      "brace",     "glow"};
 
 // ---------------------------------------------------------------------------
 // 属性表：类型 → 允许的属性路径
@@ -187,6 +187,19 @@ AttrTable buildTable() {
     t.add("text", "stack.layer");
     t.add("text", "stack.z");
     t.add("text", "stack.blur");
+
+    // 附录 B 的 math（窄范围）：一行公式；字体固定 Cambria Math，属性只有布局 / 字号 /
+    // 锚点 / 墨 / 常规 stack。没有渐变、描边、size（公式宽度由排版算出来）。
+    t.addAll("math", placeBase());
+    t.add("math", "type.fontSize");
+    t.add("math", "type.anchor");
+    t.add("math", "formula");
+    t.add("math", "paint.color");
+    t.add("math", "stack.alpha");
+    t.add("math", "stack.visible");
+    t.add("math", "stack.layer");
+    t.add("math", "stack.z");
+    t.add("math", "stack.blur");
 
     return t;
 }
@@ -666,6 +679,22 @@ struct Linker {
             if (textAttr == nullptr && fmt == nullptr) {
                 error(n.line, n.col,
                       "text 既没有 .text 也没有 .format（附录 B·B1：二选一，且必须有一个）");
+            }
+        }
+        if (n.type == "math") {
+            const Attr* formula = n.findAttr("formula");
+            if (formula == nullptr) {
+                error(n.line, n.col, "math 没有 .formula（公式字符串是唯一内容）");
+            } else if (formula->value.kind == ValueSource::Kind::Expr && formula->value.expr &&
+                       formula->value.expr->kind == ExprKind::String) {
+                std::string mathError;
+                if (!math::validateFormula(formula->value.expr->text, mathError)) {
+                    error(formula->line, formula->col, "math 公式语法错误：" + mathError);
+                }
+            }
+            if (n.findAttr("paint.color") == nullptr) {
+                error(n.line, n.col,
+                      "math 没有 paint.color（文字无默认色，不按类型给默认值）");
             }
         }
         // 附录 A·A7：line 的 color 就是它的墨；没有 color 就没有可画的东西。
