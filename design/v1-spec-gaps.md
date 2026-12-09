@@ -95,7 +95,22 @@
      与 `scene_types.hpp`（6160 行），vcxproj 同步；`editor.cpp` 里那两个 `*Impl` 同批删掉。
    - **这三件事做完，才算真正"扔掉 v0.2"** —— 现在 `src\scene\` 下只剩 `v1\`。
      `--selftest`（v0.2 前端自检）早就随它的场景一起删了；现在的守门人是
-     `--selftest-v1`（164 项）+ `--check-fixtures`（46）+ `--editor-selftest`（61）。
+     `--selftest-v1`（165 项）+ `--check-fixtures`（46）+ `--editor-selftest`（64）。
+
+4. 收口之后顺手修的两笔（同一个「值区间」坑，第 3 段验收时撞出来的）：
+   - **帧表键的值区间把尾巴上的缓动名圈了进去**：`@2 1 easeInOut;` 用
+     `--set-value ...@1 0.8` 改值，落盘变成 `@2 0.8;` —— 缓动没了、曲线静默变了，
+     而 `@2 0.8;` 完全合法，解析 / 链接 / 落盘三道闸门全放行。
+   - **`valueSpanInSource` 的 endCol 实际是开区间**，而编辑器那套（`applySpanText` /
+     改值框预填 / 拖关键帧的 `drag.len`）一直按**闭**区间用 —— 双击改值会多圈一格：
+     于是框里预填的是 `1 easeInOut;`，提交时把分号也吃掉，解析失败（好在是**大声**失败，
+     文件没动过）。
+   - 修法：`SpanMode`（`Value` / `KeyValue` / `Word`）把三种扫法分清楚，`KeyValue`
+     再把尾巴上的缓动词摘掉（值本身就叫 `linear` 的不摘）；endCol 改成闭区间。
+     顺带 `commit()` 写回时补上原文件的 BOM（读的时候被 `loadSceneSource` 剥掉了，
+     以前改一个值就顺手删了 BOM，带 BOM 的场景「改完再改回去逐字节相同」立不住）。
+   - 自检：`--selftest-v1` 多一项「源码值区间」（164 → **165**，8 个片段）；
+     `--editor-selftest` 多三项（61 → **64**：改值框只圈值 / 缓动还在 / 改回逐字节还原）。
 
 **注意**：`scenes\*.xmfscene`（x 层方言：tangent / integral-x4 / probes / fx）没动 ——
 它们不是 `.mfscene`，v1 也读不了；x 层仍然不在范围内。

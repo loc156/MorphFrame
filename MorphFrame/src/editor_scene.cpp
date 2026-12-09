@@ -185,12 +185,16 @@ ed::Ease easeOf(v1::Easing e) {
 
 // 值在源码里的列区间。扫不出来就退回起点（值的文本片段会退化成 1 个字符，
 // 改值那一步会自己校验改完能不能解析，所以这里不硬报错）。
-void fillPositions(const std::string& source, int& line, int& col, int& endCol) {
+//
+// mode 必须传对：帧表键值传 KeyValue，否则双击那个键时框里会连缓动词一起圈进来
+// （`1 easeInOut`），一提交缓动就没了 —— v1_surgery 里那个坑，这里不再踩。
+void fillPositions(const std::string& source, int& line, int& col, int& endCol,
+                   v1::SpanMode mode) {
     endCol = col;
     if (source.empty() || line <= 0 || col <= 0) return;
     v1::SourceSpan span;
     std::string error;
-    if (v1::valueSpanInSource(source, line, col, /*stopAtSpace=*/false, span, error)) {
+    if (v1::valueSpanInSource(source, line, col, mode, span, error)) {
         endCol = (span.endLine == span.line) ? span.endCol : span.col;
     }
 }
@@ -202,7 +206,7 @@ void fillWordPositions(const std::string& source, int line, int col, int& endCol
     if (source.empty() || line <= 0 || col <= 0) return;
     v1::SourceSpan span;
     std::string error;
-    if (v1::valueSpanInSource(source, line, col, /*stopAtSpace=*/true, span, error)) {
+    if (v1::valueSpanInSource(source, line, col, v1::SpanMode::Word, span, error)) {
         endCol = span.endCol;
         onOneLine = (span.endLine == span.line);
     }
@@ -221,7 +225,8 @@ void convertValueSource(const v1::Attr& attr, const std::string& source, ed::Tra
             if (vs.expr && literalValue(*vs.expr, literal)) {
                 literal.line = vs.expr->line;
                 literal.col = vs.expr->col;
-                fillPositions(source, literal.line, literal.col, literal.endCol);
+                fillPositions(source, literal.line, literal.col, literal.endCol,
+                              v1::SpanMode::Value);
                 tr.isConstant = true;
                 tr.isExpr = false;
                 tr.constant = literal;
@@ -271,7 +276,8 @@ void convertValueSource(const v1::Attr& attr, const std::string& source, ed::Tra
             }
             keyValue.line = k.value->line;
             keyValue.col = k.value->col;
-            fillPositions(source, keyValue.line, keyValue.col, keyValue.endCol);
+            fillPositions(source, keyValue.line, keyValue.col, keyValue.endCol,
+                          v1::SpanMode::KeyValue);
             kf.value = keyValue;
         }
 

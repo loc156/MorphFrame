@@ -4479,6 +4479,118 @@ bool selfTest(const EditorOptions& opt, std::string& error) {
         c.check("回车后能撤销回原文本", undoEdit(e) && e.src.text == original && diskMatches(e));
     }
 
+    // ---- 5b. 改带缓动的关键帧值：只换值那一段，缓动还在；改回去逐字节还原 ----
+    // 踩过的坑：值区间曾经一直扫到分号，`@2 1 easeInOut;` 改值变成 `@2 0.8;` ——
+    // 缓动没了、曲线静默变了，而这一步解析和链接都过（`@2 0.8;` 是合法 v1）。
+    // 这里拿真文件来回改一次，两条都要成立：缓动没丢、回来逐字节相同。
+    {
+        const ed::NodeDecl* node = nullptr;
+        const ed::PropDecl* prop = nullptr;
+        std::size_t keyIndex = 0;
+        for (const NodeRef& ref : e.flat) {
+            for (const ed::PropDecl& p : ref.node->props) {
+                bool hit = false;
+                for (std::size_t k = 0; k < p.track.keys.size(); ++k) {
+                    if (p.track.keys[k].ease != ed::Ease::Linear &&
+                        p.track.keys[k].value.kind == ed::ValueKind::Number) {
+                        node = ref.node;
+                        prop = &p;
+                        keyIndex = k;
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) break;
+            }
+            if (node != nullptr) break;
+        }
+        if (node == nullptr || prop == nullptr) {
+            // 自检要一个「写了缓动的数字键」；场景里没有就是没法验，直接判失败
+            c.check("改带缓动的关键帧值：缓动还在", false);
+            c.check("改回后文件逐字节还原", false);
+        } else {
+            const ed::Keyframe& key = prop->track.keys[keyIndex];
+            const ed::Ease easeBefore = key.ease;
+            const double oldValue = key.value.number.value;
+            // 原来的值文本：按「值区间」从源码里切出来（endCol 是闭区间，多取一个码点当右边界）
+            const std::size_t beginByte = e.src.byteAt(key.value.line, key.value.col);
+            const std::size_t endByte = e.src.byteAt(key.value.line, key.value.endCol + 1);
+            const std::string oldText =
+                endByte > beginByte ? e.src.text.substr(beginByte, endByte - beginByte) : "0";
+            const std::string target =
+                node->name + "." + prop->key + "@" + std::to_string(keyIndex);
+            const std::string newText = formatTime(oldValue + 0.5);
+
+            // ① 窗口里那条路：视图模型的 (line, col, endCol) 直接喂给 applySpanText
+            //    （双击改值就是这条）。它圈住的必须**只有值**：既不许带缓动，也不许多一格。
+            SourceText tmp = e.src;
+            std::string guiBefore;
+            std::string guiError;
+            bool guiOk = applySpanText(tmp, key.value.line, key.value.col, key.value.endCol, newText,
+                                       guiBefore, guiError);
+            if (guiOk && guiBefore != oldText) {
+                std::printf("    （改值框圈的是 `%s`，不是 `%s`）\n", guiBefore.c_str(),
+                            oldText.c_str());
+                guiOk = false;
+            }
+            if (guiOk) {
+                v1::Scene tmpScene;
+                ed::SceneDecl tmpDecl;
+                std::string why;
+                int line = 0;
+                int col = 0;
+                if (!parseForEditor(tmp.text, e.path, tmpScene, tmpDecl, why, line, col)) {
+                    guiOk = false;
+                } else {
+                    std::vector<NodeRef> tmpFlat;
+                    flattenNodes(tmpDecl.children, 0, tmpFlat);
+                    bool found = false;
+                    for (const NodeRef& ref : tmpFlat) {
+                        if (ref.node->name != node->name) continue;
+                        for (const ed::PropDecl& p : ref.node->props) {
+                            if (p.key != prop->key || keyIndex >= p.track.keys.size()) continue;
+                            found = p.track.keys[keyIndex].ease == easeBefore;
+                        }
+                    }
+                    guiOk = found;
+                }
+            }
+            c.check("改值框只圈住值（不带缓动、不多一格）", guiOk);
+
+            // ② 命令行那条路：真写盘，再读回来查缓动还在、值变了
+            std::string why;
+            bool keptEase = false;
+            if (v1::setValueInFile(e.path, target, newText, why)) {
+                SourceText disk;
+                std::string ioError;
+                v1::Scene reloaded;
+                ed::SceneDecl decl;
+                int line = 0;
+                int col = 0;
+                if (readAllText(e.path, disk, ioError) &&
+                    parseForEditor(disk.text, e.path, reloaded, decl, why, line, col)) {
+                    std::vector<NodeRef> flatReloaded;
+                    flattenNodes(decl.children, 0, flatReloaded);
+                    for (const NodeRef& ref : flatReloaded) {
+                        if (ref.node->name != node->name) continue;
+                        for (const ed::PropDecl& p : ref.node->props) {
+                            if (p.key != prop->key || keyIndex >= p.track.keys.size()) continue;
+                            const ed::Keyframe& after = p.track.keys[keyIndex];
+                            keptEase = after.ease == easeBefore &&
+                                       after.value.kind == ed::ValueKind::Number &&
+                                       std::fabs(after.value.number.value - (oldValue + 0.5)) < 1e-9;
+                        }
+                    }
+                }
+                // 改回原值，要求磁盘逐字节回到 `original`
+                std::string backError;
+                if (keptEase) v1::setValueInFile(e.path, target, oldText, backError);
+            }
+            c.check("改带缓动的关键帧值：缓动还在", keptEase);
+            c.check("改回后文件逐字节还原", keptEase && diskEquals(e, original, originalBom));
+        }
+    }
+
     // ---- 6. 外部改动保护：打开之后别人改过磁盘，自动写盘必须**拒绝** ----
     // 打字即写盘，所以这是唯一会「悄悄吃掉别人改动」的地方，必须挡。
     {

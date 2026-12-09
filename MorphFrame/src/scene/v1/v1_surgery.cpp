@@ -7,8 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "scene/v1/v1_ast.hpp"
 #include "scene/v1/v1_dump.hpp"
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
@@ -56,10 +58,36 @@ struct Range {
     int line = 0;
 };
 
+// 帧表里一个键写成 `@2 1 easeInOut;` —— 缓动名是**这个键的**属性（§6），不是值的一部分。
+// 扫描器只能按标点收尾（值本身可能是整个表达式 `2 * 3`），所以这儿把尾巴上的缓动词摘掉：
+// 只有「最后一段是四个缓动名之一」时才摘，而且**值本身不能就是它** ——
+// `{ @0 linear; }` 这种（枚举键值恰好叫 linear）要原样留着。
+std::size_t dropTrailingEasing(const std::string& text, std::size_t begin, std::size_t end) {
+    std::size_t wordBegin = end;
+    while (wordBegin > begin) {
+        const char c = text[wordBegin - 1];
+        const bool ident = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!ident) break;
+        --wordBegin;
+    }
+    if (wordBegin == end || wordBegin == begin) return end;  // 没有词 / 整个值就是这个词
+    const char sep = text[wordBegin - 1];
+    if (sep != ' ' && sep != '\t') return end;  // 和值粘在一起（`x1`），不是独立的一个词
+    Easing easing = Easing::None;
+    if (!easingFromName(std::string_view(text).substr(wordBegin, end - wordBegin), easing)) return end;
+    std::size_t cut = wordBegin - 1;
+    while (cut > begin && (text[cut - 1] == ' ' || text[cut - 1] == '\t')) --cut;
+    return cut;
+}
+
 // 从值的起点往后扫，找到它的结尾。规则就是解析器的那一套：
 // 括号外遇到换行或 `}` 就结束；括号内可以跨行。字符串与 `#` 注释要跳过。
-bool findSpanFrom(const std::string& text, std::size_t begin, bool stopAtSpace, Range& out,
+//
+// Word 模式（关键帧的时间 / over 时长）额外要求「括号外遇到空白就停」——
+// `@0 5;` 里时间和值是两个词。
+bool findSpanFrom(const std::string& text, std::size_t begin, SpanMode mode, Range& out,
                   std::string& error) {
+    const bool stopAtSpace = (mode == SpanMode::Word);
     std::size_t i = begin;
     int depth = 0;
     while (i < text.size()) {
@@ -88,6 +116,7 @@ bool findSpanFrom(const std::string& text, std::size_t begin, bool stopAtSpace, 
         ++i;
     }
     while (i > begin && (text[i - 1] == ' ' || text[i - 1] == '\t' || text[i - 1] == '\r')) --i;
+    if (mode == SpanMode::KeyValue) i = dropTrailingEasing(text, begin, i);
     if (i == begin) {
         error = "这个值是空的（内部错误）";
         return false;
@@ -99,13 +128,13 @@ bool findSpanFrom(const std::string& text, std::size_t begin, bool stopAtSpace, 
 
 // 从 (行, 列) 开始找一个值。列按码点算，所以先换成字节偏移。
 bool findValueRange(const std::string& text, const std::vector<std::size_t>& starts, int line,
-                    int col, bool stopAtSpace, Range& out, std::string& error) {
+                    int col, SpanMode mode, Range& out, std::string& error) {
     const std::size_t begin = offsetOf(text, starts, line, col);
     if (begin == std::string::npos) {
         error = "值的源码位置找不到（内部错误）";
         return false;
     }
-    if (!findSpanFrom(text, begin, stopAtSpace, out, error)) return false;
+    if (!findSpanFrom(text, begin, mode, out, error)) return false;
     out.line = line;
     return true;
 }
@@ -197,11 +226,26 @@ bool commit(const std::string& path, const std::string& original, const std::str
         return true;
     }
 
+    // 原文件带 BOM 就照着写回去：读的时候 loadSceneSource 把 BOM 剥了（不然第一行认不出
+    // 注释），写回去不补就等于「改一个值顺手删了 BOM」—— 「改完再改回去逐字节相同」
+    // 这条验收在带 BOM 的场景上会静默失效。
+    bool hadBom = false;
+    {
+        FILE* probe = nullptr;
+        if (fopen_s(&probe, path.c_str(), "rb") == 0 && probe != nullptr) {
+            unsigned char head[3] = {0, 0, 0};
+            const std::size_t got = std::fread(head, 1, 3, probe);
+            std::fclose(probe);
+            hadBom = got == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF;
+        }
+    }
+
     FILE* file = nullptr;
     if (fopen_s(&file, path.c_str(), "wb") != 0 || file == nullptr) {
         error = "写不进去：" + path;
         return false;
     }
+    if (hadBom) std::fwrite("\xEF\xBB\xBF", 1, 3, file);
     std::fwrite(updated.data(), 1, updated.size(), file);
     std::fclose(file);
     std::printf("`%s` → `%s`（%s）\n", before.c_str(), after.c_str(), what.c_str());
@@ -210,11 +254,11 @@ bool commit(const std::string& path, const std::string& original, const std::str
 
 }  // namespace
 
-bool valueSpanInSource(const std::string& source, int line, int col, bool stopAtSpace,
-                       SourceSpan& out, std::string& error) {
+bool valueSpanInSource(const std::string& source, int line, int col, SpanMode mode, SourceSpan& out,
+                       std::string& error) {
     const std::vector<std::size_t> starts = lineStarts(source);
     Range range;
-    if (!findValueRange(source, starts, line, col, stopAtSpace, range, error)) return false;
+    if (!findValueRange(source, starts, line, col, mode, range, error)) return false;
 
     out = SourceSpan{};
     out.line = line;
@@ -224,7 +268,10 @@ bool valueSpanInSource(const std::string& source, int line, int col, bool stopAt
     std::size_t li = 0;
     while (li + 1 < starts.size() && starts[li + 1] <= lastByte) ++li;
     out.endLine = static_cast<int>(li) + 1;
-    int cp = 1;
+    // endCol 是**闭区间**（= 最后一个码点所在的列），和编辑器那套 `applySpanText` /
+    // 命中测试一致（它们都按 `byteInLine(endCol + 1)` 取右边界）。数的时候从 0 起：
+    // 这里多算一格，双击改值就会连值后面那个字符一起框进去（曾经是 `1 easeInOut `）。
+    int cp = 0;
     for (std::size_t i = starts[li]; i <= lastByte; ++i) {
         if ((static_cast<unsigned char>(source[i]) & 0xC0) != 0x80) ++cp;
     }
@@ -289,7 +336,9 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
 
     const std::vector<std::size_t> starts = lineStarts(source);
     Range range;
-    if (!findValueRange(source, starts, line, col, false, range, error)) return false;
+    // 键值按 KeyValue 扫：尾巴上的缓动名不算这个值（`@2 1 easeInOut;` 改的是 `1`）。
+    const SpanMode mode = (keyIndex >= 0) ? SpanMode::KeyValue : SpanMode::Value;
+    if (!findValueRange(source, starts, line, col, mode, range, error)) return false;
 
     const std::string before = slice(source, range);
     std::string updated = source;
@@ -348,7 +397,7 @@ bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp,
         return false;
     }
     const std::size_t timeBegin = atOffset + 1;
-    if (!findSpanFrom(source, timeBegin, true, range, error)) return false;
+    if (!findSpanFrom(source, timeBegin, SpanMode::Word, range, error)) return false;
     range.line = key.line;
 
     char buffer[64];

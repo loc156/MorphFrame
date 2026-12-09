@@ -35,10 +35,22 @@ struct SourceSpan {
     int endCol = 0;  // 1 起，按码点，**闭区间**
 };
 
-// 从 (line, col) 处的值往后扫出它的区间。
-// stopAtSpace = true：括号外遇到空白就停 —— 关键帧的 `@0 5` 里时间和值是两个词。
-bool valueSpanInSource(const std::string& source, int line, int col, bool stopAtSpace,
-                       SourceSpan& out, std::string& error);
+// 扫的是「什么」—— 三种东西的结尾规则不同，但实现只有一份（v1_surgery.cpp）。
+enum class SpanMode {
+    // 属性的整个值：`(960, 540)` / `2 * 3` / 列表。括号外撞到换行 / `}` / `;` 才停。
+    Value,
+    // 帧表里某个键的值：规则同 Value，**但尾巴上的缓动名不算值**。
+    // `@2 1 easeInOut;` 里值是 `1`，`easeInOut` 是这个键的属性（§6）——
+    // 曾经按 Value 扫，改值时把 `easeInOut` 一起换掉，曲线静默变了、还解析得过。
+    KeyValue,
+    // 单个词：关键帧的 `@0` 时间 / `over` 时长。括号外撞到空白就停
+    // （`@0 5;` 里时间是 0、值是 5）；`@(1 + 0.5)` 这种括号内的空格不算。
+    Word,
+};
+
+// 从 (line, col) 处往后扫出它的区间。
+bool valueSpanInSource(const std::string& source, int line, int col, SpanMode mode, SourceSpan& out,
+                       std::string& error);
 
 // 拖关键帧：把 `<节点>.<属性路径>` 的第 keyIndex 个键的时间改成 newTime。
 bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp, int keyIndex,

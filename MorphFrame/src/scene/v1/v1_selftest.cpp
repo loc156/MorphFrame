@@ -24,6 +24,7 @@
 #include "scene/v1/v1_names.hpp"
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_scene.hpp"
+#include "scene/v1/v1_surgery.hpp"
 #include "scene/v1/v1_table.hpp"
 #include "scene/v1/v1_types.hpp"
 
@@ -1463,6 +1464,71 @@ void checkNameTables() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 源码值区间（双击改值 / --set-value 只替换这一段）
+// ---------------------------------------------------------------------------
+// 三件事钉在这里：
+//   ① 常量值扫到 `;` / `}` / 换行 —— `(960, 540)` 括号里的空格不许把值切开；
+//   ② 帧表键的值**不吃尾巴上的缓动名**：`@2 1 easeInOut;` 的值只是 `1`。
+//      这是真踩过的：扫描器按"常量"规则一直扫到分号，改值时把 `easeInOut` 一起换掉，
+//      曲线静默变了，而且 `@2 0.8;` 完全合法 —— 解析 / 链接 / 落盘三道闸门全放行；
+//   ③ 值本身就叫缓动名时（`{ @0 linear; }`，枚举键值恰好是 linear）不许当缓动摘掉。
+void checkValueSpans() {
+    struct SpanCase {
+        const char* name;
+        const char* line;   // 单行片段（纯 ASCII：列 == 字节，切片好写）
+        const char* start;  // 值的起点文本（在这行里唯一即可）
+        SpanMode mode;
+        const char* want;  // 期望扫出来的那一段
+    };
+    const SpanCase cases[] = {
+        {"常量（向量）", "  .place.at = (960, 540)", "(960, 540)", SpanMode::Value, "(960, 540)"},
+        {"常量（后面是块尾）", "  .stack.alpha = 0.5 }", "0.5 }", SpanMode::Value, "0.5"},
+        {"键值 + 缓动", "  .alpha = { @0 0; @2 1 easeInOut; }", "1 easeInOut;", SpanMode::KeyValue,
+         "1"},
+        {"键值 + 表达式的值", "  .alpha = { @0 2 * 3 easeOut; }", "2 * 3 easeOut;",
+         SpanMode::KeyValue, "2 * 3"},
+        {"键值就是缓动名", "  .paint.gradient = { @0 linear; }", "linear;", SpanMode::KeyValue,
+         "linear"},
+        {"键值就是缓动名 + 缓动", "  .paint.gradient = { @0 linear easeIn; }", "linear easeIn;",
+         SpanMode::KeyValue, "linear"},
+        {"时间词", "  .alpha = { @0 5; }", "0 5;", SpanMode::Word, "0"},
+        {"时间词（括号里有空格）", "  .alpha = { @(1 + 0.5) 0; }", "(1 + 0.5) 0;", SpanMode::Word,
+         "(1 + 0.5)"},
+    };
+    ++gCases;
+    std::string bad;
+    for (const SpanCase& c : cases) {
+        const std::string src = c.line;
+        const std::size_t pos = src.find(c.start);
+        if (pos == std::string::npos) {
+            bad += std::string(c.name) + "（自检片段写错） ";
+            continue;
+        }
+        SourceSpan span;
+        std::string error;
+        if (!valueSpanInSource(src, 1, static_cast<int>(pos) + 1, c.mode, span, error)) {
+            bad += std::string(c.name) + "（扫不出来：" + error + "） ";
+            continue;
+        }
+        if (span.endLine != 1 || span.endCol < span.col) {
+            bad += std::string(c.name) + "（区间不在同一行） ";
+            continue;
+        }
+        const std::string got =
+            src.substr(static_cast<std::size_t>(span.col - 1),
+                       static_cast<std::size_t>(span.endCol - span.col + 1));
+        if (got != c.want) bad += std::string(c.name) + "：扫成 `" + got + "`，应为 `" + c.want + "` ";
+    }
+    if (!bad.empty()) {
+        ++gFailures;
+        std::printf("  FAIL %-24s %s\n", "源码值区间", bad.c_str());
+    } else {
+        std::printf("  PASS %-24s %d 个片段：常量 / 键值（不含缓动）/ 时间词\n", "源码值区间",
+                    static_cast<int>(sizeof(cases) / sizeof(cases[0])));
+    }
+}
+
 }  // namespace
 
 int runSelfTest() {
@@ -1599,6 +1665,9 @@ int runSelfTest() {
 
     std::printf("\n== v1 名字表（编辑器补全用）==\n");
     checkNameTables();
+
+    std::printf("\n== 源码值区间（双击改值只动这一段）==\n");
+    checkValueSpans();
 
     std::printf("\n%s：%d 个检查，%d 个失败\n", gFailures == 0 ? "PASS" : "FAIL", gCases,
                 gFailures);
