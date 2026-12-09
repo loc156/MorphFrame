@@ -72,6 +72,9 @@ struct Options {
     // --desugar：把 .xmfscene 展开成规范 .mfscene，打到 stdout；不链接、不渲染。
     bool desugar = false;
 
+    // --fmt：把 .mfscene 打印成规范格式（x 上也接受，等价于 --desugar 到 m）。
+    bool fmt = false;
+
     // --check-fixtures：跑 scenes\errors 下的夹具（每个文件头部写 `# expect: 文案片段`）。
     bool checkFixtures = false;
 

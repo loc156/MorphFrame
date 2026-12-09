@@ -24,6 +24,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <utility>
 
 namespace mf {
 namespace v1 {
@@ -419,6 +421,14 @@ struct Item {
 
     void evalNode(const Node& n, const Mat3x2& parent, double alpha) {
         ++stats_.nodesVisited;
+
+        const std::string savedOrigin = rep_.origin;
+        rep_.origin = n.origin;
+        struct RestoreOrigin {
+            EvalReport& report;
+            std::string saved;
+            ~RestoreOrigin() { report.origin = std::move(saved); }
+        } restoreOrigin{rep_, savedOrigin};
 
         if (n.type == "global") {
             // global 的属性在 prepare 里读过；它没有可画的东西
@@ -1214,6 +1224,8 @@ void scanBlur(const Node& n, PreparedScene& out) {
 }
 
 void collectTables(const Node& n, PreparedScene& out, EvalReport& report) {
+    const std::string savedOrigin = report.origin;
+    report.origin = n.origin;
     for (const Attr& a : n.attrs) {
         if (a.value.kind != ValueSource::Kind::Table) continue;
         FrameTable table;
@@ -1221,6 +1233,7 @@ void collectTables(const Node& n, PreparedScene& out, EvalReport& report) {
         out.tables.emplace(&a, std::move(table));
     }
     for (const NodePtr& c : n.children) collectTables(*c, out, report);
+    report.origin = std::move(savedOrigin);
 }
 
 double maxTableTime(const PreparedScene& prepared) {

@@ -1,9 +1,9 @@
 # `.xmfscene` v1（最小糖层）决策记录
 
-> **状态**：第一版已实现（2026-12）：解析 / 脱糖 / `--desugar` / `--selftest-x` /
+> **状态**：第一版已实现（2026-12）：解析 / 脱糖 / `--desugar` / `--fmt` / `--selftest-x` /
 > `--check` / `--still` / `--scrub-check` / `--check-frames` 已通；验收样本 56 节点 /
-> 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同。**没有做**编辑器 / 播放器 /
-> `--set-value` 的 x 接入，也没有 repeat 轮次的诊断标注（见 §13 的账）。
+> 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
+> 「第 k 轮，i=…」。**没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表。
@@ -186,6 +186,8 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 - `--desugar`：只对 `.xmfscene` 有效；成功时把规范 m 打到 stdout，
   失败时打 x 诊断到 stdout（和其他诊断一致）、退出 1；不链接、不渲染。
   PowerShell 5.1 的 `>` 会写 UTF-16，落盘用 `| Out-File -Encoding utf8`（`cmd /c` 的 `>` 也行）。
+- `--fmt`：`.mfscene` → 规范 `.mfscene`（同一打印器，幂等）；`.xmfscene` 上等价于
+  `--desugar`（先脱糖再打印）。不链接、不渲染。
 - `--check`：x 解析 + 脱糖 + 链接；先报 x 错误，再报核心错误。
 - `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast`：
   对 x 走同一条脱糖后的管线；`--ast` / `--link` 打印脱糖后的 m 结构。
@@ -200,10 +202,11 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
    `design\m-case\fourier-square.mfscene`（437 行）**节点 / 属性 / 帧表一一对应**：
    56 节点 / 315 属性 / 30 帧表；0 / 3.5 / 7.5 / 9.5 四帧 PNG **逐像素相同**（max diff 0）。
 2. 两份文件各自 `--check` 0 错、`--scrub-check 16` 通过、`--check-frames 20` 无运行期问题。
-3. `--desugar` 输出能重新 parse + link；**x→m→m 的幂等测试还没做**（打印器已就位，
-   缺一个 m→m 的 `--fmt` 入口）。
-4. `--selftest-x` 25 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
-   列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`。
+3. `--desugar` 输出能重新 parse + link；`--fmt` 对 m 幂等（打印两次逐字节相同），
+   x 上 `--fmt` 等价于 `--desugar`。
+4. `--selftest-x` 28 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
+   列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`、
+   repeat 的链接/求值轮次注记、`--fmt` 幂等。
 5. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
@@ -222,15 +225,14 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 1. x 词法 / 语法（复用 m lexer；`$` 只在 x 打开；let / fn / repeat / 局部 let / 列表）；
 2. 作用域与常量检查（let/fn 前向引用、重名、遮蔽、fn 参数个数、`@`/`over` 用 v1 求值判常量）；
 3. 脱糖（内联 / 展开 / `$i` 名字 / 局部 let / 列表 let）；
-4. `--desugar` + AST → m 打印器（优先级、帧表键括号、数字保源码文本）；
+4. `--desugar` + AST → m 打印器（优先级、帧表键括号、数字保源码文本）；`--fmt` 对 m 幂等；
 5. 统一入口 + 扩展名闸门（`.mfscene` 里写 let/fn/repeat 给「改扩展名」提示）；
-6. `--selftest-x` 25 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
+6. repeat 轮次诊断：展开节点的 `origin` 进 link / eval / prepare 的诊断文案；
+7. `--selftest-x` 28 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
    `--check-frames` / `--link` / `--ast` 对 x 生效。
 
 还没做（下一批）：
 
-- repeat 轮次的诊断标注（现在只指到 x 行，不写「第 k 轮」）；
-- `--fmt` / x→m→m 幂等测试；
 - `--play` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
 - 列表项的类型（现在只收数字）、unused fn 的函数体检查；
 - `scenes\errors-x\` 落盘夹具；

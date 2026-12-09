@@ -171,4 +171,4 @@ text coefLabel0 { ... .value = 4 / pi / 1 ... }
 验收样本：[`design\x-layer\fourier-square.xmfscene`](../x-layer/fourier-square.xmfscene)
 （267 行）↔ 本目录 `fourier-square.mfscene`（437 行）。第一版 x 前端已经按 spec 实现：
 脱糖后 56 节点 / 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；
-`--selftest-x` 25 项。还没做的账见 spec §13。
+`--selftest-x` 28 项。还没做的账见 spec §13。

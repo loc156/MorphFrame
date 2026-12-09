@@ -256,12 +256,22 @@ std::string attrHint(const std::string& type, const std::string& path) {
 // ---------------------------------------------------------------------------
 struct Linker {
     LinkResult& out;
+    const Node* currentNode_ = nullptr;
+
+    std::string withOrigin(std::string msg) const {
+        if (currentNode_ != nullptr && !currentNode_->origin.empty()) {
+            msg += "（" + currentNode_->origin + "）";
+        }
+        return msg;
+    }
 
     void error(int line, int col, std::string msg) {
-        out.diags.push_back(Diagnostic{Severity::Error, line, col, std::move(msg)});
+        out.diags.push_back(
+            Diagnostic{Severity::Error, line, col, withOrigin(std::move(msg))});
     }
     void note(int line, int col, std::string msg) {
-        out.diags.push_back(Diagnostic{Severity::Note, line, col, std::move(msg)});
+        out.diags.push_back(
+            Diagnostic{Severity::Note, line, col, withOrigin(std::move(msg))});
     }
 
     void countType(const std::string& type) {
@@ -276,6 +286,8 @@ struct Linker {
 
     void linkNode(const Node& n, int depth) {
         (void)depth;
+        const Node* saved = currentNode_;
+        currentNode_ = &n;
         ++out.stats.nodes;
         countType(n.type);
 
@@ -314,6 +326,7 @@ struct Linker {
         }
 
         for (const NodePtr& child : n.children) linkNode(*child, depth + 1);
+        currentNode_ = saved;
     }
 
     // 作用域内建值（§9.3 的 i/u、§13.11 的 len/head）只在特定位置有意义。
@@ -408,7 +421,8 @@ struct Linker {
     // ---------------------------------------------------------------------
     void copyIssues(const EvalReport& rep) {
         for (const EvalIssue& it : rep.issues) {
-            out.diags.push_back(Diagnostic{Severity::Error, it.line, it.col, it.message});
+            out.diags.push_back(Diagnostic{Severity::Error, it.line, it.col,
+                                           withOrigin(it.message)});
         }
     }
 

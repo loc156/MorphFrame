@@ -645,6 +645,10 @@ int runV1Source(const Options& opt, const Theme& theme, std::string source,
                               .c_str());
         return 1;
     }
+    if (opt.fmt) {
+        std::printf("%s", x::printScene(scene).c_str());
+        return 0;
+    }
     if (opt.ast) {
         std::printf("%s", v1::dumpScene(scene, displayPath).c_str());
         return 0;
@@ -697,7 +701,7 @@ int runV1File(const Options& opt, const Theme& theme) {
         return 1;
     }
 
-    if (opt.desugar) {
+    if (opt.desugar || opt.fmt) {
         std::printf("%s", x::printScene(desugared.scene).c_str());
         return 0;
     }

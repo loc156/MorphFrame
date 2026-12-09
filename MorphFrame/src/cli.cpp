@@ -167,6 +167,7 @@ void printHelp() {
   "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
         "  --selftest-x      x 前端自检（验收样本：design\\x-layer\\fourier-square.xmfscene）\n"
         "  --desugar         把 .xmfscene 展开成 .mfscene 打到 stdout（不链接、不渲染）\n"
+        "  --fmt             把 .mfscene 打印成规范格式（x 上等价于 --desugar）\n"
         "  --check-frames <n> 沿时间轴均匀求值 n 帧，只报运行期错误（除零 / NaN）\n"
         "  --play            开预览窗口看这个场景（空格播放 / ←→ 逐帧 / T 主题 / R 重读）\n"
         "  --edit            开编辑器（文本编辑器 + 可开关的数据视图 + 控制台）\n"
@@ -281,6 +282,8 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.selftestX = true;
         } else if (a == "--desugar") {
             opt.desugar = true;
+        } else if (a == "--fmt") {
+            opt.fmt = true;
         } else if (a == "--check-frames") {
             if (!needValue(i, args, "--check-frames", error)) return false;
             opt.checkFrames = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
@@ -417,6 +420,10 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
     }
     if (opt.desugar && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--desugar 要配合 --scene-file 用（它展开的是 .xmfscene）";
+        return false;
+    }
+    if (opt.fmt && opt.sceneFile.empty() && !opt.framePacing) {
+        error = "--fmt 要配合 --scene-file 用（它格式化的是场景文件）";
         return false;
     }
     if (opt.play && opt.sceneFile.empty() && !opt.framePacing) {

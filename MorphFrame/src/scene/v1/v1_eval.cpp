@@ -627,6 +627,7 @@ bool Evaluator::eval(const Expr& e, Value& out) {
 // 公开接口
 // ---------------------------------------------------------------------------
 void EvalReport::add(int line, int col, bool fatal, std::string message) {
+    if (!origin.empty()) message += "（" + origin + "）";
     for (const EvalIssue& it : issues) {
         if (it.line == line && it.col == col && it.message == message) return;  // 同一处只记一次
     }

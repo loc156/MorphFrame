@@ -71,6 +71,9 @@ struct EvalContext {
 
 struct EvalReport {
     std::vector<EvalIssue> issues;
+    // 当前节点/属性的来源注记（x 的 repeat / 模板展开）；m 里为空。
+    // add() 会把它拼进 message，只影响诊断，不影响求值。
+    std::string origin;
 
     // 同一处（行列 + 文案）只记一次：一条表达式可能被反复求值，刷屏没用。
     void add(int line, int col, bool fatal, std::string message);

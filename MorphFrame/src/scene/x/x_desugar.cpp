@@ -173,7 +173,8 @@ private:
 
     bool desugarRepeat(const Stmt& stmt, const Scope& scope, std::vector<v1::NodePtr>& target,
                        bool topLevel);
-    bool desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn, bool topLevel,
+    bool desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
+                     const std::string& origin, bool topLevel,
                      std::vector<v1::NodePtr>& target);
     bool expandName(const std::string& name, const RepeatCtx& rn, int line, int col,
                     std::string& out);
@@ -233,7 +234,8 @@ bool Desugarer::runTop(const Scene& in) {
                 if (!desugarRepeat(*stmt, top, out_.scene.nodes, /*topLevel=*/true)) return false;
                 break;
             case Stmt::Kind::Node:
-                if (!desugarNode(*stmt, top, nullptr, /*topLevel=*/true, out_.scene.nodes))
+                if (!desugarNode(*stmt, top, nullptr, /*origin=*/"", /*topLevel=*/true,
+                                 out_.scene.nodes))
                     return false;
                 break;
         }
@@ -679,7 +681,13 @@ bool Desugarer::desugarRepeat(const Stmt& stmt, const Scope& scope,
             RepeatCtx rn;
             rn.indexName = stmt.indexName;
             rn.index = index;
-            if (!desugarNode(*child, iter, &rn, topLevel, target)) return false;
+            std::string origin = "repeat 第 " + std::to_string(index + 1) + " 轮，" +
+                                 stmt.indexName + "=" + std::to_string(index);
+            if (stmt.repeatIsList) {
+                origin += "，" + stmt.valueName + "=" +
+                          items[static_cast<std::size_t>(index)].text;
+            }
+            if (!desugarNode(*child, iter, &rn, origin, topLevel, target)) return false;
         }
         if (!sawNode) {
             return fail(stmt.line, stmt.col, "repeat 体里没有节点（只有局部 let）");
@@ -689,7 +697,8 @@ bool Desugarer::desugarRepeat(const Stmt& stmt, const Scope& scope,
 }
 
 bool Desugarer::desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
-                            bool topLevel, std::vector<v1::NodePtr>& target) {
+                            const std::string& origin, bool topLevel,
+                            std::vector<v1::NodePtr>& target) {
     if (nodeCount_ >= kMaxNodes) {
         return fail(stmt.line, stmt.col, "展开后的节点超过 100000");
     }
@@ -698,6 +707,7 @@ bool Desugarer::desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCt
     node->type = stmt.type;
     node->line = stmt.line;
     node->col = stmt.col;
+    node->origin = origin;
 
     if (stmt.name.empty()) {
         node->name.clear();
@@ -725,6 +735,7 @@ bool Desugarer::desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCt
         a.path = attr.path;
         a.line = attr.line;
         a.col = attr.col;
+        a.origin = origin;
         if (!inlineValue(attr.value, scope, 0, a.value)) return false;
         node->attrs.push_back(std::move(a));
     }
@@ -732,7 +743,7 @@ bool Desugarer::desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCt
     for (const StmtPtr& child : stmt.children) {
         if (!child) continue;
         if (child->kind == Stmt::Kind::Node) {
-            if (!desugarNode(*child, scope, rn, /*topLevel=*/false, node->children))
+            if (!desugarNode(*child, scope, rn, origin, /*topLevel=*/false, node->children))
                 return false;
         } else if (child->kind == Stmt::Kind::Repeat) {
             if (rn != nullptr) {

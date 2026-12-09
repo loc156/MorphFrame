@@ -19,8 +19,10 @@
 #include "scene/v1/v1_dump.hpp"
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
+#include "scene/v1/v1_scene.hpp"
 #include "scene/x/x_desugar.hpp"
 #include "scene/x/x_parser.hpp"
+#include "scene/x/x_print.hpp"
 
 namespace mf {
 namespace {
@@ -100,6 +102,88 @@ void expectError(const char* name, const std::string& src, const char* needle) {
         return;
     }
     pass(name);
+}
+
+// 期望链接失败，且第一条 Error 的文案包含 needle。
+void expectLinkError(const char* name, const std::string& src, const char* needle) {
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail(name, "解析/脱糖先失败：" + error);
+        return;
+    }
+    v1::LinkResult link;
+    if (v1::linkScene(r.scene, link)) {
+        fail(name, "本应链接失败，实际通过");
+        return;
+    }
+    for (const v1::Diagnostic& d : link.diags) {
+        if (d.severity != v1::Severity::Error) continue;
+        if (d.message.find(needle) != std::string::npos) {
+            pass(name);
+            return;
+        }
+        fail(name, "Error 文案不含「" + std::string(needle) + "」：" + d.message);
+        return;
+    }
+    fail(name, "没有 Error 诊断");
+}
+
+void expectEvalOrigin() {
+    const std::string src =
+        "repeat 2 as i {\n"
+        "  rect r$i { .place.at = (0, 0) .place.size = (1, 1) .paint.color = fg "
+        ".place.rot = 1 / 0 }\n"
+        "}\n";
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail("repeat 求值注记", "解析/脱糖失败：" + error);
+        return;
+    }
+    v1::PreparedScene prepared;
+    v1::EvalReport prep;
+    v1::prepareScene(r.scene, prepared, prep);
+    v1::HostStyle host;
+    mf::DrawList list;
+    v1::EvalReport eval;
+    v1::evaluateFrame(prepared, host, nullptr, 0.0, 0, 60.0, list, eval);
+    for (const v1::EvalIssue& it : eval.issues) {
+        if (it.message.find("repeat 第 1 轮，i=0") != std::string::npos) {
+            pass("repeat 求值注记");
+            return;
+        }
+    }
+    fail("repeat 求值注记", "求值诊断里没有轮次注记");
+}
+
+void expectFmtIdempotent() {
+    std::string source;
+    std::string error;
+    if (!v1::loadSceneSource("design\\m-case\\fourier-square.mfscene", source, error)) {
+        fail("--fmt 幂等", "读不出 m 参考：" + error);
+        return;
+    }
+    v1::Scene a;
+    v1::ParseError perr;
+    if (!v1::parseScene(source, a, perr)) {
+        fail("--fmt 幂等", "m 解析失败：" + perr.message);
+        return;
+    }
+    const std::string once = x::printScene(a);
+    v1::Scene b;
+    if (!v1::parseScene(once, b, perr)) {
+        fail("--fmt 幂等", "打印结果解析失败：" + perr.message);
+        return;
+    }
+    const std::string twice = x::printScene(b);
+    if (once != twice) {
+        fail("--fmt 幂等", "第二次打印和第一次不同");
+        return;
+    }
+    pass("--fmt 幂等");
 }
 
 bool loadAcceptance(std::string& source, std::string& error) {
@@ -271,7 +355,15 @@ int runSelfTestX() {
                 ".paint.width = 1 }\n"
                 "}\n",
                 "不能同名");
+    expectLinkError("repeat 轮次注记",
+                    "repeat 2 as i {\n"
+                    "  rect r$i { .place.at = (0, 0) .place.size = (1, 1) .paint.color = fg "
+                    ".paint.nope = 1 }\n"
+                    "}\n",
+                    "repeat 第 1 轮，i=0");
+    expectEvalOrigin();
 
+    expectFmtIdempotent();
     expectMRejectsDollar();
     runAcceptance();
 

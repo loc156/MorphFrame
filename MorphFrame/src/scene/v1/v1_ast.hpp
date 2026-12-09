@@ -119,6 +119,9 @@ struct Attr {
     ValueSource value;
     int line = 0;  // 指向属名的那个 `.`
     int col = 0;
+    // x 层专用的来源注记（例如 "repeat 第 2 轮，i=1"）；m 里恒为空。
+    // 只用于诊断，不参与链接 / 求值 / 渲染。
+    std::string origin;
 
     std::string pathText() const;  // ".place.at"
 };
@@ -136,6 +139,8 @@ struct Node {
     std::vector<NodePtr> children;
     int line = 0;
     int col = 0;
+    // 同 Attr::origin：x 的 repeat / 模板展开注记；m 里恒为空。
+    std::string origin;
 
     const Attr* findAttr(std::string_view pathText) const;
 };
