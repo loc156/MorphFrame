@@ -18,5 +18,9 @@ namespace x {
 bool setValueInFile(const std::string& path, const std::string& target, const std::string& newText,
                     std::string& error);
 
+// 搬一个关键帧的时间：只支持手写节点（生成节点拒绝）。
+bool moveKeyframeInFile(const std::string& path, const std::string& target, int keyIndex,
+                        double newTime, std::string& error);
+
 }  // namespace x
 }  // namespace mf

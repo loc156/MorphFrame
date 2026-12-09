@@ -262,5 +262,102 @@ bool setValueInFile(const std::string& path, const std::string& target, const st
     return true;
 }
 
+bool moveKeyframeInFile(const std::string& path, const std::string& target, int keyIndex,
+                        double newTime, std::string& error) {
+    std::string source;
+    if (!v1::loadSceneSource(path, source, error)) return false;
+
+    Scene parsed;
+    v1::ParseError parseError;
+    if (!parseX(source, parsed, parseError)) {
+        error = v1::formatDiagnostic(path, source, parseError.line, parseError.col,
+                                     parseError.message);
+        return false;
+    }
+    Result desugared;
+    if (!desugar(parsed, desugared)) {
+        error = desugared.diags.empty()
+                    ? "x 脱糖失败"
+                    : v1::formatDiagnostic(path, source, desugared.diags.front().line,
+                                           desugared.diags.front().col,
+                                           desugared.diags.front().message);
+        return false;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(desugared.scene, link)) {
+        error = v1::formatLinkReport(link, path, &source);
+        return false;
+    }
+
+    std::string nodeName;
+    std::string attrPath;
+    int ignored = -1;
+    if (!splitTarget(target, nodeName, attrPath, ignored, error)) return false;
+
+    const v1::Node* node = v1::findNodeByName(desugared.scene, nodeName);
+    if (node == nullptr) {
+        error = "场景里没有节点 `" + nodeName + "`";
+        return false;
+    }
+    if (!node->origin.empty()) {
+        error = "`" + nodeName + "` 是 repeat / template / inherit 生成的节点；"
+                "第一版 --set-key 只改手写节点";
+        return false;
+    }
+    const Stmt* sourceNode = findSourceNode(parsed.stmts, nodeName);
+    if (sourceNode == nullptr) {
+        error = "在 x 源码里找不到手写节点 `" + nodeName + "`";
+        return false;
+    }
+    const v1::Attr* sourceAttr = findAttr(sourceNode->attrs, attrPath, error);
+    if (sourceAttr == nullptr) return false;
+    if (sourceAttr->value.kind != v1::ValueSource::Kind::Table) {
+        error = "`" + sourceAttr->pathText() + "` 不是帧表，没有关键帧可挪";
+        return false;
+    }
+    if (keyIndex < 0 || keyIndex >= static_cast<int>(sourceAttr->value.keys.size())) {
+        error = "`" + sourceAttr->pathText() + "` 只有 " +
+                std::to_string(sourceAttr->value.keys.size()) + " 个关键帧（序号从 0 起）";
+        return false;
+    }
+    const v1::Key& key = sourceAttr->value.keys[static_cast<std::size_t>(keyIndex)];
+    if (!key.time) {
+        error = "这个关键帧没有时间（内部错误）";
+        return false;
+    }
+
+    v1::SourceSpan span;
+    if (!v1::valueSpanInSource(source, key.time->line, key.time->col, v1::SpanMode::Word, span,
+                               error))
+        return false;
+    char buffer[64];
+    std::snprintf(buffer, sizeof buffer, "%g", newTime);
+    std::string updated;
+    if (!replaceSpan(source, span, buffer, updated, error)) return false;
+
+    Scene reparsed;
+    if (!parseX(updated, reparsed, parseError)) {
+        error = "改完 x 解析失败，已放弃（文件没动）：" + parseError.message;
+        return false;
+    }
+    Result redo;
+    if (!desugar(reparsed, redo)) {
+        error = "改完 x 脱糖失败，已放弃（文件没动）：" +
+                (redo.diags.empty() ? std::string("未知错误") : redo.diags.front().message);
+        return false;
+    }
+    v1::LinkResult relink;
+    if (!v1::linkScene(redo.scene, relink)) {
+        error = "改完链接失败，已放弃（文件没动）：" + v1::formatLinkReport(relink, path, &updated);
+        return false;
+    }
+
+    const bool bom = hadBom(path);
+    if (!writeSource(path, updated, bom, error)) return false;
+    std::printf("x 移关键帧：`%s`[%d] → %g（%s）\n", target.c_str(), keyIndex, newTime,
+                path.c_str());
+    return true;
+}
+
 }  // namespace x
 }  // namespace mf

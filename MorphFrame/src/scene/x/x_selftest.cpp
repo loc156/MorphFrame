@@ -435,6 +435,55 @@ void expectSetValueSurgery() {
     } else {
         fail("x set-value 生成节点拒绝", rejected ? "文件被改了" : "没有拒绝生成节点");
     }
+
+    const std::string keySource =
+        "global { .canvas = (100, 100) .duration = 2 }\n"
+        "rect card {\n"
+        "  .place.at = (0, 0)\n"
+        "  .place.size = (10, 10)\n"
+        "  .paint.color = fg\n"
+        "  .stack.alpha = { @0 0; @2 1; }\n"
+        "}\n";
+    if (!write(keySource)) {
+        fail("x set-key 手写节点", "写临时文件失败");
+        fs::remove(file, ec);
+        return;
+    }
+    error.clear();
+    if (!x::moveKeyframeInFile(file, "card.stack.alpha", 1, 1.5, error)) {
+        fail("x set-key 手写节点", "移关键帧失败：" + error);
+        fs::remove(file, ec);
+        return;
+    }
+    const std::string keyAfter = read();
+    if (keyAfter.find("@1.5 1") == std::string::npos) {
+        fail("x set-key 手写节点", "文件里没看到 @1.5 1");
+    } else {
+        pass("x set-key 手写节点");
+    }
+
+    const std::string keyRepeat =
+        "repeat 2 as i {\n"
+        "  rect r$i {\n"
+        "    .place.at = (i * 10, 0)\n"
+        "    .place.size = (10, 10)\n"
+        "    .paint.color = fg\n"
+        "    .stack.alpha = { @0 0; @2 1; }\n"
+        "  }\n"
+        "}\n";
+    if (!write(keyRepeat)) {
+        fail("x set-key 生成节点拒绝", "写临时文件失败");
+        fs::remove(file, ec);
+        return;
+    }
+    error.clear();
+    const bool keyRejected = !x::moveKeyframeInFile(file, "r0.stack.alpha", 1, 1.5, error);
+    const bool keyUnchanged = read() == keyRepeat;
+    if (keyRejected && keyUnchanged) {
+        pass("x set-key 生成节点拒绝");
+    } else {
+        fail("x set-key 生成节点拒绝", keyRejected ? "文件被改了" : "没有拒绝生成节点");
+    }
     fs::remove(file, ec);
 }
 

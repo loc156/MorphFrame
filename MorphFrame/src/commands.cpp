@@ -907,10 +907,6 @@ int execute(const Options& opt) {
             std::printf("错误：x 编辑器第一版只支持 --edit / --editor-shot；自检仍只跑 m\n");
             return 1;
         }
-        if (!opt.setKey.empty()) {
-            std::printf("错误：x 层第一版不支持 --set-key（关键帧搬移只认 m）\n");
-            return 1;
-        }
     }
 
     // 播放器：**自己**读场景，读失败也开窗（画面里显示那条中文错误，改完按 R 重试）。

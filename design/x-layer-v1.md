@@ -5,8 +5,8 @@
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
 > 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数、子节点和按名覆盖）**
 > 也已落地。**编辑器 / `--set-value` 第一版已接**：编辑器打开 x 源文本、预览走脱糖，
-> 生成节点的数据面板只读；`--set-value` 只改手写节点。`--set-key` / 编辑器自检
-> 第一版仍只跑 m（见 §13 的账）。
+> 生成节点的数据面板只读；`--set-value` 只改手写节点。`--set-key` 已接 x 手写节点；
+> 编辑器自检第一版仍只跑 m（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
@@ -246,7 +246,8 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
   `generated`，数据面板只读（双击改值 / 拖关键帧会给明确提示）；手写节点仍可改。
   编辑器保存时 `parseX → desugar → link` 全过才写盘。
 - `--set-value`：只改**手写节点**的属性（`x::setValueInFile`）；生成节点直接拒绝。
-  支持常量和 `@序号` 帧表值；`--set-key` 第一版仍只跑 m。
+  支持常量和 `@序号` 帧表值。
+- `--set-key`：只改**手写节点**帧表的关键帧时间（`x::moveKeyframeInFile`）；生成节点拒绝。
 - `--editor-selftest`：第一版仍只跑 m（x 的自检后面补）。
 - `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
   `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
@@ -261,13 +262,13 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 2. 两份文件各自 `--check` 0 错、`--scrub-check 16` 通过、`--check-frames 20` 无运行期问题。
 3. `--desugar` 输出能重新 parse + link；`--fmt` 对 m 幂等（打印两次逐字节相同），
    x 上 `--fmt` 等价于 `--desugar`。
-4. `--selftest-x` 57 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
+4. `--selftest-x` 59 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
    列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`、
    repeat 的链接/求值轮次注记、`--fmt` 幂等、template 默认值 / 传参 / 默认引用前参 /
    缺参 / 多参 / 前向 / 重名 / 遮蔽、inherit 覆盖 / 子节点 / 嵌套 / repeat、
    结构模板的前缀 / 重复实例 / 嵌套 / 缺名 / x 语句 / global / 撞名，
    模板子节点按名覆盖 / 嵌套覆盖 / 新子节点 / repeat 覆盖 / 类型不符 / 覆盖体新增，
-   验收 drawlist 四帧 hash，以及 `--set-value` 手写节点 / 生成节点拒绝。
+   验收 drawlist 四帧 hash，`--set-value` / `--set-key` 手写节点 / 生成节点拒绝。
 5. 模板样例 `design\x-layer\template-card.xmfscene`（结构版）的 `--check` 0 错、
    `--still` 出图；实例子节点名 `back_title` / `back_sub`，并按原名覆盖 `.text`；
 6. `--check-fixtures-x` 18 条：解析 / 脱糖 / 链接 / 求值四层各有夹具，全部命中；
@@ -299,14 +300,14 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 6. repeat 轮次诊断：展开节点的 `origin` 进 link / eval / prepare 的诊断文案；
 7. 第二批：template / inherit（结构模板 + 位置参数 + 默认值），模板体可带普通子节点，
    实例化时加「实例名_」前缀；实例可按模板原名覆盖子节点属性（可嵌套）；
-8. `--selftest-x` 57 项（含验收 drawlist / set-value）+ `--check-fixtures-x` 18 条 + 验收样本；
+8. `--selftest-x` 59 项（含验收 drawlist / set-value / set-key）+ `--check-fixtures-x` 18 条 + 验收样本；
    `--check` / `--play` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效；
 9. x 编辑器第一版：`--edit` / `--editor-shot` 打开 x 源文本、预览走脱糖；
-   生成节点数据只读；`--set-value` 支持手写节点（含 `@序号` 帧表值）。
+   生成节点数据只读；`--set-value` / `--set-key` 支持手写节点。
 
 还没做（下一批）：
 
 - 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
-- x 生成节点的数据面板编辑（源映射）、x 编辑器自检、`--set-key` 对 x；
+- x 生成节点的数据面板编辑（源映射）、x 编辑器自检；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - 节点宏 / 节点引用 / 轨道引用。

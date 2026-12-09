@@ -4891,8 +4891,8 @@ bool runEditorSelfTest(const EditorOptions& opt, std::string& error) {
 
 bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp, int keyIndex,
                         double newTime, std::string& error) {
-    // 走 v1 的源码手术（多级属性路径 / 帧表 / 列表 / `@(表达式)` 的时间）。
-    // 窗口里的拖动和这里是同一个校验口径：只替换源码那一段，改完还得能解析才落盘。
+    if (endsWithNoCase(path, ".xmfscene"))
+        return x::moveKeyframeInFile(path, nodeAndProp, keyIndex, newTime, error);
     return v1::moveKeyframeInFile(path, nodeAndProp, keyIndex, newTime, error);
 }
 
