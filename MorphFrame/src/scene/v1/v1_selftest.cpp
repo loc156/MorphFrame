@@ -1455,7 +1455,7 @@ void checkSceneEvalSection() {
     {
         const char* src =
             "math m {\n .place.at = (10, 10)\n .type.fontSize = 32\n"
-            " .formula = \"frac(1, 2) + x^2\"\n .paint.color = fg\n}\n";
+            " .formula = \"frac(1, 2) + sqrt(x) + x^2\"\n .paint.color = fg\n}\n";
         std::vector<Cmd> cmds;
         std::string err;
         ++gCases;
@@ -1465,16 +1465,18 @@ void checkSceneEvalSection() {
         } else {
             bool hasText = false;
             bool hasRule = false;
+            bool hasSegment = false;
             for (const Cmd& c : cmds) {
                 if (c.kind == CmdKind::Text) hasText = true;
                 if (c.kind == CmdKind::Rect) hasRule = true;
+                if (c.kind == CmdKind::Line) hasSegment = true;
             }
-            if (!hasText || !hasRule) {
+            if (!hasText || !hasRule || !hasSegment) {
                 ++gFailures;
-                std::printf("  FAIL %-24s 期望文本 + 分数规则线，得到 %d 条指令\n", "math 排版",
-                            static_cast<int>(cmds.size()));
+                std::printf("  FAIL %-24s 期望文本 + 分数线 + 根号笔画，得到 %d 条指令\n",
+                            "math 排版", static_cast<int>(cmds.size()));
             } else {
-                std::printf("  PASS %-24s %d 条指令（文本 + 分数线）\n", "math 排版",
+                std::printf("  PASS %-24s %d 条指令（文本 + 分数线 + 根号笔画）\n", "math 排版",
                             static_cast<int>(cmds.size()));
             }
         }

@@ -925,6 +925,18 @@ struct Item {
         const float baseline = top + layout.ascent;
         const DColor inkAlpha = withAlpha(ink, alpha);
 
+        for (const math::Segment& seg : layout.segments) {
+            Cmd c;
+            c.kind = CmdKind::Line;
+            c.xform = world;
+            c.p0 = DVec2{left + seg.x1, baseline + seg.y1};
+            c.p1 = DVec2{left + seg.x2, baseline + seg.y2};
+            c.hasStroke = true;
+            c.stroke = inkAlpha;
+            c.strokeWidth = std::max(1.0f, static_cast<float>(sizePx) * 0.045f);
+            c.cap = 0;
+            emitCmd(n, std::move(c));
+        }
         for (const math::Rule& rule : layout.rules) {
             Cmd c;
             c.kind = CmdKind::Rect;

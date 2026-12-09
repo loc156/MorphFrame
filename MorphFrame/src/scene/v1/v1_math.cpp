@@ -428,6 +428,7 @@ struct LBox {
     float desc = 0.0f;
     std::vector<Run> runs;
     std::vector<Rule> rules;
+    std::vector<Segment> segments;
 };
 
 void shift(LBox& box, float dx, float dy) {
@@ -439,11 +440,18 @@ void shift(LBox& box, float dx, float dy) {
         r.x += dx;
         r.y += dy;
     }
+    for (Segment& s : box.segments) {
+        s.x1 += dx;
+        s.y1 += dy;
+        s.x2 += dx;
+        s.y2 += dy;
+    }
 }
 
 void append(LBox& dst, LBox&& src) {
     for (Run& r : src.runs) dst.runs.push_back(std::move(r));
     for (Rule& r : src.rules) dst.rules.push_back(std::move(r));
+    for (Segment& s : src.segments) dst.segments.push_back(std::move(s));
 }
 
 bool metricWidth(const Options& opt, const std::string& text, float size, float& out,
@@ -554,26 +562,31 @@ bool layoutNode(const Node& node, float size, const Options& opt, LBox& out, std
             }
             LBox content;
             if (!layoutNode(*node.kids[0], size, opt, content, error)) return false;
-            const float radicalSize = std::max(size, content.asc + content.desc);
-            float radicalW = 0.0f;
-            if (!metricWidth(opt, "√", radicalSize, radicalW, error)) return false;
-            const float pad = size * 0.04f;
+            const float radicalW = std::max(size * 0.52f, content.asc * 0.42f);
+            const float pad = size * 0.05f;
             shift(content, radicalW + pad, 0.0f);
             out.w = radicalW + pad + content.w;
-            out.asc = std::max(content.asc + size * 0.08f, radicalSize * 0.78f);
-            out.desc = std::max(content.desc, radicalSize * 0.22f);
-            Run radical;
-            radical.text = "√";
-            radical.x = 0.0f;
-            radical.baseline = 0.0f;
-            radical.size = radicalSize;
-            out.runs.push_back(std::move(radical));
-            Rule bar;
-            bar.x = radicalW + pad * 0.5f;
-            bar.y = -content.asc - size * 0.05f;
-            bar.w = content.w + pad * 0.5f;
-            bar.h = std::max(1.0f, size * 0.03f);
-            out.rules.push_back(bar);
+            const float barY = -std::max(content.asc + size * 0.06f, size * 0.52f);
+            out.asc = -barY;
+            out.desc = content.desc + size * 0.02f;
+            Segment s1;
+            s1.x1 = 0.0f;
+            s1.y1 = content.asc * 0.38f;
+            s1.x2 = radicalW * 0.30f;
+            s1.y2 = content.asc * 0.78f;
+            Segment s2;
+            s2.x1 = s1.x2;
+            s2.y1 = s1.y2;
+            s2.x2 = radicalW * 0.72f;
+            s2.y2 = barY;
+            Segment bar;
+            bar.x1 = s2.x2;
+            bar.y1 = barY;
+            bar.x2 = out.w;
+            bar.y2 = barY;
+            out.segments.push_back(s1);
+            out.segments.push_back(s2);
+            out.segments.push_back(bar);
             append(out, std::move(content));
             return true;
         }
@@ -704,6 +717,7 @@ bool layoutFormula(std::string_view formula, const Options& options, Layout& out
     out.descent = box.desc;
     out.runs = std::move(box.runs);
     out.rules = std::move(box.rules);
+    out.segments = std::move(box.segments);
     return true;
 }
 

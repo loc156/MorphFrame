@@ -39,12 +39,21 @@ struct Rule {
     float h = 0.0f;
 };
 
+// 根号的斜笔 / 上划线：比“√ 字形 + 横线”可靠，不依赖字体的 advance width。
+struct Segment {
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+    float x2 = 0.0f;
+    float y2 = 0.0f;
+};
+
 struct Layout {
     float width = 0.0f;
     float ascent = 0.0f;
     float descent = 0.0f;
     std::vector<Run> runs;
     std::vector<Rule> rules;
+    std::vector<Segment> segments;
 };
 
 struct Options {
