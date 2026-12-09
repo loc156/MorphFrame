@@ -538,16 +538,77 @@ struct Item {
         return true;
     }
 
+    // 两种点来源（§9.3）：点表 `.points`，或点函数 `.count` + `.point`。
+    // 求值层和裁剪层必须用**同一份**规则，否则 `count + point` 的 path 当裁剪载体时
+    // 会静默不裁（以前就是这样：裁剪那条路只认 `.points`）。
+    bool collectPathPoints(const Node& n, std::vector<Vec2>& input) {
+        const Attr* ptsAttr = n.findAttr("points");
+        const Attr* pointAttr = n.findAttr("point");
+        if (ptsAttr == nullptr && pointAttr == nullptr) {
+            rep_.add(n.line, n.col, true, "path 既没有 .points 也没有 .count + .point（§9.3）");
+            return false;
+        }
+        if (ptsAttr != nullptr && pointAttr != nullptr) {
+            rep_.add(pointAttr->line, pointAttr->col, true,
+                     "points 与 point 互斥：一个是「我知道这些点」，一个是一条规则（§9.3）");
+            return false;
+        }
+
+        if (ptsAttr != nullptr) {
+            if (ptsAttr->value.kind != ValueSource::Kind::List) {
+                rep_.add(ptsAttr->line, ptsAttr->col, true, "points 要列表 [ (x,y), … ]（§9.3）");
+                return false;
+            }
+            input.reserve(ptsAttr->value.items.size());
+            for (const ExprPtr& item : ptsAttr->value.items) {
+                Value v;
+                evalExpr(*item, ctx_, v, rep_);
+                if (v.isVector()) {
+                    input.push_back(Vec2{v.vec.x, v.vec.y});
+                } else {
+                    rep_.add(item->line, item->col, true, "points 的每一项要是向量（§9.3）");
+                }
+            }
+            return true;
+        }
+
+        // 点函数：count 个点，每个点把 i / u 绑进作用域求一次（§9.3）
+        if (pointAttr->value.kind != ValueSource::Kind::Expr || !pointAttr->value.expr) {
+            rep_.add(pointAttr->line, pointAttr->col, true,
+                     ".point 要一条表达式（它按 i / u 逐点求值，不能是帧表或列表）");
+            return false;
+        }
+        const double rawCount = number(n, "count", 0.0);
+        const double rounded = std::floor(rawCount + 0.5);
+        if (!(rawCount >= 2.0) || std::fabs(rawCount - rounded) > 1e-9) {
+            rep_.add(n.line, n.col, true,
+                     ".count 要 ≥2 的整数（§9.3：路径至少要两个点，u = i/(count-1) 才有定义）");
+            return false;
+        }
+        const int count = static_cast<int>(rounded);
+        input.reserve(static_cast<std::size_t>(count));
+        for (int k = 0; k < count; ++k) {
+            EvalContext scoped = ctx_;
+            scoped.pointScope = true;
+            scoped.pointI = k;
+            scoped.pointU = static_cast<double>(k) / static_cast<double>(count - 1);
+            Value v;
+            evalExpr(*pointAttr->value.expr, scoped, v, rep_);
+            if (v.isVector()) {
+                input.push_back(Vec2{v.vec.x, v.vec.y});
+            } else {
+                rep_.add(pointAttr->line, pointAttr->col, true,
+                         ".point 的值要是向量（§9.3：每个点是一个 (x, y)）");
+            }
+        }
+        return true;
+    }
+
     // 为裁剪重建 path 几何（不含 progress；出错不报，真正的错误由 evalPath 报）
     bool pathGeomForClip(const Node& n, PathGeom& out) {
-        const Attr* ptsAttr = n.findAttr("points");
-        if (ptsAttr == nullptr || ptsAttr->value.kind != ValueSource::Kind::List) return false;
         std::vector<Vec2> input;
-        for (const ExprPtr& item : ptsAttr->value.items) {
-            Value v;
-            evalExpr(*item, ctx_, v, rep_);
-            if (v.isVector()) input.push_back(Vec2{v.vec.x, v.vec.y});
-        }
+        if (!collectPathPoints(n, input)) return false;
+        if (input.size() < 2) return false;
         std::string err;
         return buildPath(std::move(input), flag(n, "closed", false), flag(n, "smooth", false),
                          number(n, "tension", 0.5), out, err);
@@ -636,6 +697,11 @@ struct Item {
                         value = numberAttr(*a, 0.0);
                     }
                 }
+                if (!spec.empty() && !validFormatSpec(spec)) {
+                    rep_.add(n.line, n.col, true,
+                             "模板槽 {" + name + "} 的格式「" + spec +
+                                 "」不认识（§B3：printf 简化版，如 .2f / d / 05.1f）");
+                }
                 out += formatNumber(value, spec);
                 i = close + 1;
                 continue;
@@ -656,9 +722,35 @@ struct Item {
     }
 
     // printf 简化版：spec 就是转换体（`.2f` / `d` / `05.1f`）。整数转换符走 long long。
+    // **必须先过这个白名单再拼 "%"+spec**：spec 来自场景文本，直接交给 snprintf
+    // 会让 `{t:n}` / `{t:s}` 这种把 double 当指针读（实测 `{t:n}` 直接 fastfail）。
+    static bool validFormatSpec(const std::string& spec) {
+        const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+        std::size_t i = 0;
+        while (i < spec.size() &&
+               (spec[i] == '-' || spec[i] == '+' || spec[i] == ' ' || spec[i] == '0' ||
+                spec[i] == '#')) {
+            ++i;
+        }
+        while (i < spec.size() && isDigit(spec[i])) ++i;
+        if (i < spec.size() && spec[i] == '.') {
+            ++i;
+            if (i >= spec.size() || !isDigit(spec[i])) return false;
+            while (i < spec.size() && isDigit(spec[i])) ++i;
+        }
+        if (i + 1 != spec.size()) return false;  // 只允许一个转换符，长度修饰符 / * 一律不收
+        return std::strchr("fFeEgGaAdiouxX", spec[i]) != nullptr;
+    }
+
     static std::string formatNumber(double value, const std::string& spec) {
         char buf[96];
         if (spec.empty()) {
+            std::snprintf(buf, sizeof buf, "%g", value);
+            return std::string(buf);
+        }
+        if (!validFormatSpec(spec)) {
+            // 动态格式（字符串帧表）可能绕过链接期的字面量检查；这里保命，
+            // 绝不把场景文本当 printf 格式用。
             std::snprintf(buf, sizeof buf, "%g", value);
             return std::string(buf);
         }
@@ -706,6 +798,14 @@ struct Item {
 
         const double sizePx = number(n, "type.fontSize", 32.0);
         const double lineHeight = number(n, "type.lineHeight", 1.4);  // §B2·3 默认 1.4
+        if (!(sizePx > 0.0)) {
+            rep_.add(n.line, n.col, true, "type.fontSize 要大于 0（否则后端建不出字体）");
+            return;
+        }
+        if (!(lineHeight > 0.0)) {
+            rep_.add(n.line, n.col, true, "type.lineHeight 要大于 0（§B2·3：行进距 = 字号 × 倍数）");
+            return;
+        }
         std::string fontRole = "body";
         enumName(n, "type.font", fontRole);
         const std::string& family =
@@ -767,12 +867,6 @@ struct Item {
                        -anchor.y * static_cast<float>(boxH), static_cast<float>(boxW),
                        static_cast<float>(boxH)};
 
-        std::string drawText;
-        for (int i = 0; i < drawLines; ++i) {
-            if (i > 0) drawText.push_back('\n');
-            drawText += lines[static_cast<std::size_t>(i)];
-        }
-
         DColor ink;
         if (!color(n, "paint.color", ink)) {
             rep_.add(n.line, n.col, true,
@@ -784,12 +878,42 @@ struct Item {
                      "这一帧算出了 NaN，节点没有画（§7.4：错误可见但不当场炸）");
             return;
         }
+        if (drawLines <= 0) return;  // `lines = 0` 一行都不画
+
+        // §B2·8：lines 只影响**画几行**，不影响排版位置。所以文字串仍然是全文，
+        // 由后端按 align/valign 排好；这里再给一个**局部坐标**的裁剪矩形，只留前 N 行。
+        // （以前直接把文字串截断，valign=middle/bottom 时 DWrite 会把这截短的块
+        //   重新居中/贴底 —— 只画 1 行时那一行会从块顶跳到盒底。）
+        bool hasTextClip = false;
+        Rect textClip{};
+        if (drawLines < static_cast<int>(lines.size())) {
+            // 后端把行距取整到像素（FormatKey::lineSpacing 是 int），裁剪边界要跟它对齐，
+            // 否则会切掉第 N 行下沉的一两个像素、或者漏出第 N+1 行的顶。
+            const double renderPitch = std::floor(pitch + 0.5);
+            const double fy = (valign == 1) ? 0.5 : ((valign == 2) ? 1.0 : 0.0);
+            const double layoutH = renderPitch * static_cast<double>(lines.size());
+            double top = static_cast<double>(box.y) +
+                         (static_cast<double>(box.h) - layoutH) * fy;
+            double bottom = top + renderPitch * static_cast<double>(drawLines);
+            const double boxTop = box.y;
+            const double boxBottom = static_cast<double>(box.y) + box.h;
+            top = std::max(top, boxTop);
+            bottom = std::min(bottom, boxBottom);
+            if (!(bottom > top)) return;  // 这几行整个在盒子外，裁没了
+            hasTextClip = true;
+            textClip = Rect{box.x, static_cast<float>(top), box.w,
+                            static_cast<float>(bottom - top)};
+        }
 
         Cmd c;
         c.kind = CmdKind::Text;
         c.xform = world;
         c.box = box;
-        c.text = drawText;
+        c.text = body;  // 全文；画哪几行由 textClip 决定
+        if (hasTextClip) {
+            c.hasTextClip = true;
+            c.textClip = textClip;
+        }
         c.fontSize = static_cast<float>(sizePx);
         c.family = family;
         c.align = align;
@@ -806,65 +930,8 @@ struct Item {
     // ---------------------------------------------------------------------
     void evalPath(const Node& n, const Mat3x2& world, double alpha) {
         // §9.3 的两种来源：点表（.points）或点函数（.count + .point），互斥。
-        const Attr* ptsAttr = n.findAttr("points");
-        const Attr* pointAttr = n.findAttr("point");
-        if (ptsAttr == nullptr && pointAttr == nullptr) {
-            rep_.add(n.line, n.col, true, "path 既没有 .points 也没有 .count + .point（§9.3）");
-            return;
-        }
-        if (ptsAttr != nullptr && pointAttr != nullptr) {
-            rep_.add(pointAttr->line, pointAttr->col, true,
-                     "points 与 point 互斥：一个是「我知道这些点」，一个是一条规则（§9.3）");
-            return;
-        }
-
         std::vector<Vec2> input;
-        if (ptsAttr != nullptr) {
-            if (ptsAttr->value.kind != ValueSource::Kind::List) {
-                rep_.add(ptsAttr->line, ptsAttr->col, true, "points 要列表 [ (x,y), … ]（§9.3）");
-                return;
-            }
-            input.reserve(ptsAttr->value.items.size());
-            for (const ExprPtr& item : ptsAttr->value.items) {
-                Value v;
-                evalExpr(*item, ctx_, v, rep_);
-                if (v.isVector()) {
-                    input.push_back(Vec2{v.vec.x, v.vec.y});
-                } else {
-                    rep_.add(item->line, item->col, true, "points 的每一项要是向量（§9.3）");
-                }
-            }
-        } else {
-            // 点函数：count 个点，每个点把 i / u 绑进作用域求一次（§9.3）
-            if (pointAttr->value.kind != ValueSource::Kind::Expr || !pointAttr->value.expr) {
-                rep_.add(pointAttr->line, pointAttr->col, true,
-                         ".point 要一条表达式（它按 i / u 逐点求值，不能是帧表或列表）");
-                return;
-            }
-            const double rawCount = number(n, "count", 0.0);
-            const double rounded = std::floor(rawCount + 0.5);
-            if (!(rawCount >= 2.0) || std::fabs(rawCount - rounded) > 1e-9) {
-                rep_.add(n.line, n.col, true,
-                         ".count 要 ≥2 的整数（§9.3：路径至少要两个点，u = i/(count-1) 才有定义）");
-                return;
-            }
-            const int count = static_cast<int>(rounded);
-            input.reserve(static_cast<std::size_t>(count));
-            for (int k = 0; k < count; ++k) {
-                EvalContext scoped = ctx_;
-                scoped.pointScope = true;
-                scoped.pointI = k;
-                scoped.pointU = static_cast<double>(k) / static_cast<double>(count - 1);
-                Value v;
-                evalExpr(*pointAttr->value.expr, scoped, v, rep_);
-                if (v.isVector()) {
-                    input.push_back(Vec2{v.vec.x, v.vec.y});
-                } else {
-                    rep_.add(pointAttr->line, pointAttr->col, true,
-                             ".point 的值要是向量（§9.3：每个点是一个 (x, y)）");
-                }
-            }
-        }
+        if (!collectPathPoints(n, input)) return;
 
         const bool closed = flag(n, "closed", false);
         const bool smooth = flag(n, "smooth", false);
@@ -912,7 +979,12 @@ struct Item {
             return;
         }
 
-        const double width = number(n, "paint.width", 1.0);
+        double width = number(n, "paint.width", 1.0);
+        if (!(width >= 0.0)) {
+            // §A3：width 负数报错（0 合法 = 不画）。以前负数直接被 D2D 当正数画出来。
+            rep_.add(n.line, n.col, true, "paint.width 不能是负数（附录 A·A3）");
+            width = 0.0;
+        }
         std::string capName = "butt";
         std::string joinName = "miter";
         enumName(n, "paint.cap", capName);
@@ -920,7 +992,7 @@ struct Item {
         const int cap = (capName == "round") ? 1 : (capName == "square" ? 2 : 0);
         const int join = (joinName == "round") ? 1 : (joinName == "bevel" ? 2 : 0);
 
-        auto emitGeom = [&](const PathGeom& g, bool allowFill) {
+        auto emitGeom = [&](const PathGeom& g, bool allowFill, bool allowStroke) {
             Cmd c;
             c.kind = CmdKind::Path;
             c.xform = world;
@@ -940,7 +1012,7 @@ struct Item {
                     }
                 }
             }
-            if (hasStroke) {
+            if (allowStroke && hasStroke) {
                 c.hasStroke = true;
                 c.stroke = withAlpha(strokeColor, alpha);
                 c.strokeWidth = static_cast<float>(width);
@@ -951,8 +1023,10 @@ struct Item {
         };
 
         // ---- §A4 虚线：在**局部像素**里沿弧长拆段（后端只看到一串折线）----
+        // 虚线只影响**描边**（§A4）；填充必须单独画一次，否则带 fill 的
+        // `path` 一写 dash 就整块消失（以前就是这样）。
         const Attr* dashAttr = n.findAttr("paint.dash");
-        if (dashAttr != nullptr) {
+        if (dashAttr != nullptr && hasStroke) {
             // §13.10：图案两种写法 —— `(段, 间隔)` 的向量，或交替长度的列表
             // `[6, 2, 1, 2]`（点划线）。列表是**常量图案**（不走帧表），相位靠 dashOffset 动。
             std::vector<double> pattern;
@@ -985,9 +1059,11 @@ struct Item {
                 rep_.add(dashAttr->line, dashAttr->col, true, dashError);
                 return;
             }
-            for (const PathGeom& d : dashes) emitGeom(d, false);  // 虚线只描不填
+            // 先填后描（§A3）：填充不受虚线影响，画整块；描边再按虚线拆段。
+            if (hasFill) emitGeom(visible, true, false);
+            for (const PathGeom& d : dashes) emitGeom(d, false, true);
         } else {
-            emitGeom(visible, true);
+            emitGeom(visible, true, true);
         }
 
         // ---- §A5 箭头：V 线，画在**当前可见末端**，颜色 / 粗细 / 端头继承 ----
@@ -1020,6 +1096,8 @@ struct Item {
                 c.hasStroke = true;
                 c.stroke = withAlpha(ink, alpha);
                 c.strokeWidth = static_cast<float>(width);
+                c.cap = cap;    // §A5：端头继承 paint.cap（以前 V 线固定 butt）
+                c.join = join;
                 emitCmd(n, std::move(c));
             }
         };
@@ -1173,6 +1251,26 @@ std::uint64_t hashDrawList(const DrawList& list) {
         mixF(c.p0.y);
         mixF(c.p1.x);
         mixF(c.p1.y);
+        // 路径几何 / 渐变 / 裁剪 / 描边样式也必须进哈希：`--scrub-check` 是
+        // "同一帧两次求值是否一致"的守门人，漏掉 points 就等于对 progress / dash
+        // 的差异完全失明。
+        mixU64(static_cast<std::uint64_t>(c.points.size()));
+        for (const ::mf::Vec2& p : c.points) {
+            mixF(p.x);
+            mixF(p.y);
+        }
+        mixByte(c.closed ? 1 : 0);
+        mixU64(static_cast<std::uint64_t>(c.fillGradient));
+        mixF(c.color2.r);
+        mixF(c.color2.g);
+        mixF(c.color2.b);
+        mixF(c.color2.a);
+        mixF(c.brushXform.m11);
+        mixF(c.brushXform.m12);
+        mixF(c.brushXform.m21);
+        mixF(c.brushXform.m22);
+        mixF(c.brushXform.dx);
+        mixF(c.brushXform.dy);
         mixByte(c.hasFill ? 1 : 0);
         mixF(c.fill.r);
         mixF(c.fill.g);
@@ -1184,6 +1282,22 @@ std::uint64_t hashDrawList(const DrawList& list) {
         mixF(c.stroke.b);
         mixF(c.stroke.a);
         mixF(c.strokeWidth);
+        mixByte(static_cast<unsigned char>(c.cap));
+        mixByte(static_cast<unsigned char>(c.join));
+        mixU64(static_cast<std::uint64_t>(c.clipIds.size()));
+        for (int id : c.clipIds) mixU64(static_cast<std::uint64_t>(id));
+        mixF(c.fontSize);
+        mixF(c.lineHeight);
+        mixByte(static_cast<unsigned char>(c.align));
+        mixByte(static_cast<unsigned char>(c.valign));
+        mixByte(c.noWrap ? 1 : 0);
+        mixByte(c.autoSize ? 1 : 0);
+        mixF(c.blur);
+        mixByte(c.hasTextClip ? 1 : 0);
+        mixF(c.textClip.x);
+        mixF(c.textClip.y);
+        mixF(c.textClip.w);
+        mixF(c.textClip.h);
         for (char ch : c.text) mixByte(static_cast<unsigned char>(ch));
     }
     return h;

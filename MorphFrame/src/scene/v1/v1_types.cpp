@@ -62,6 +62,8 @@ const std::map<std::string, AttrTypeInfo>& attrTypes() {
         // ---- 特例 ----
         add("place.scale", AttrType::NumberOrVector);
         add("points", AttrType::ListOfVector);
+        // §9.3 的点函数：`.point` 的值逐点求值，每个点是向量（i / u 在求值期绑定）。
+        add("point", AttrType::Vector);
         // §13.10：dash 收「向量 (段, 间隔)」或「交替长度列表 [6,2,1,2]」
         add("paint.dash", AttrType::ListOrVector);
 

@@ -109,19 +109,28 @@ PathGeom trimByProgress(const PathGeom& g, double progress) {
     out.closed = false;  // 裁剪过的路径一定是开放的
     if (g.pts.empty()) return out;
 
+    // 闭合路径的弧长**包含最后一圈回来那一段**（pathLength 就是这么算的），
+    // 所以这里也必须走 `pts[n-1] → pts[0]`；以前只走开放段，progress 在
+    // (最后顶点占比, 1) 区间里会停在最后一个顶点上。正方形 progress=0.9
+    // 只画出三条边（75%）就是这个 bug。
+    const std::size_t n = g.pts.size();
+    const std::size_t segs = g.closed ? n : n - 1;
+
     out.pts.push_back(g.pts.front());
     double acc = 0.0;
-    for (std::size_t i = 1; i < g.pts.size(); ++i) {
-        const double segLen = len(sub(g.pts[i], g.pts[i - 1]));
+    for (std::size_t s = 0; s < segs; ++s) {
+        const Vec2& a = g.pts[s];
+        const Vec2& b = g.pts[(s + 1) % n];
+        const double segLen = len(sub(b, a));
         if (acc + segLen >= target) {
             const double t = (target - acc) / (segLen > 0.0 ? segLen : 1.0);
-            out.pts.push_back(lerp2(g.pts[i - 1], g.pts[i], t));
+            out.pts.push_back(lerp2(a, b, t));
             break;
         }
         acc += segLen;
-        out.pts.push_back(g.pts[i]);
+        // 闭合段的终点就是 pts[0]，已经在 out.pts 里，不要再追加一份。
+        if (s + 1 < n) out.pts.push_back(g.pts[s + 1]);
     }
-    // 闭合段的最后一点点：直接原地结束（不影响观感）
     out.length = pathLength(out.pts, false);
     return out;
 }

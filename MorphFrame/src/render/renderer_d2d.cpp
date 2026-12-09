@@ -613,6 +613,9 @@ bool buildClipGeometry(ID2D1Factory* factory, const ClipShape& shape, ComPtr<ID2
             ComPtr<ID2D1GeometrySink> sink;
             hr = geo->Open(sink.GetAddressOf());
             if (FAILED(hr) || !sink) break;
+            // §9.4：路径填充用 nonzero。裁剪载体是"path 自己的轮廓"，必须和
+            // 它自己填出来的形状一致（自交路径在 alternate 下会挖出洞）。
+            sink->SetFillMode(D2D1_FILL_MODE_WINDING);
             sink->BeginFigure(D2D1::Point2F(shape.points[0].x, shape.points[0].y),
                               D2D1_FIGURE_BEGIN_FILLED);
             for (std::size_t i = 1; i < shape.points.size(); ++i) {
@@ -898,9 +901,12 @@ void Renderer::drawCmd(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const
         }
         case CmdKind::Line: {
             if (!cmd.hasStroke) break;
+            // §A5：箭头继承 paint.cap / paint.join（v1 的箭头就是两条 Line 指令）。
+            ID2D1StrokeStyle* style = strokeStyleFor(rtFactory.Get(), cmd.cap, cmd.join, error);
+            if (style == nullptr) return;
             brush->SetColor(toD2D(cmd.stroke));
             rt->DrawLine(D2D1::Point2F(cmd.p0.x, cmd.p0.y), D2D1::Point2F(cmd.p1.x, cmd.p1.y),
-                         brush, cmd.strokeWidth);
+                         brush, cmd.strokeWidth, style);
             break;
         }
         case CmdKind::Radial: {
@@ -1027,6 +1033,32 @@ void Renderer::drawCmd(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const
                     : 0;
             IDWriteTextFormat* fmt = formatFor(key, error);
             if (fmt == nullptr) return;
+
+            // §B2·8：`type.lines` 只画前 N 行，但排版位置仍按全文算。
+            // 用一个局部坐标的矩形蒙版裁掉后面的行（v1 的裁剪机制同款），
+            // 这样 valign=middle/bottom 时可见行不会重排。
+            LayerGuard textClipGuard;
+            textClipGuard.rt = rt;
+            if (cmd.hasTextClip) {
+                ClipShape shape;
+                shape.kind = ClipShape::Kind::Rect;
+                shape.box = cmd.textClip;
+                shape.xform = cmd.xform;
+                ComPtr<ID2D1Geometry> clipGeo;
+                if (!buildClipGeometry(rtFactory.Get(), shape, clipGeo, error)) return;
+                ComPtr<ID2D1Layer> layer;
+                if (FAILED(rt->CreateLayer(layer.GetAddressOf())) || !layer) {
+                    error = "CreateLayer 失败（文字 type.lines 裁剪）";
+                    return;
+                }
+                rt->SetTransform(D2D1::Matrix3x2F::Identity());
+                const D2D1_LAYER_PARAMETERS params = D2D1::LayerParameters(
+                    D2D1::InfiniteRect(), clipGeo.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    toD2D(cmd.xform), 1.0f, nullptr, D2D1_LAYER_OPTIONS_NONE);
+                rt->PushLayer(params, layer.Get());
+                ++textClipGuard.count;
+                rt->SetTransform(toD2D(cmd.xform));
+            }
 
             const std::wstring text = widen(cmd.text);
             brush->SetColor(toD2D(cmd.fill));

@@ -611,6 +611,16 @@ struct Linker {
         if (n.type == "rect" || n.type == "ellipse" || n.type == "path") checkGradient(n);
         // 附录 B·B2·5：valign 没给 size = 报错（有属性、没作用对象）
         if (n.type == "text") {
+            // 附录 B·B3：`{t}` / `{frame}` / `{fps}` 是内置槽，优先级最高；
+            // `.value.t` 这类同名的命名槽永远轮不到，按规格应当报错，不是静默忽略。
+            for (const char* name : {"t", "frame", "fps"}) {
+                const std::string path = std::string("value.") + name;
+                if (const Attr* a = n.findAttr(path)) {
+                    error(a->line, a->col,
+                          "内置模板槽 {" + std::string(name) +
+                              "} 优先；.value." + name + " 永远用不到（附录 B·B3）");
+                }
+            }
             const Attr* valign = n.findAttr("type.valign");
             if (valign != nullptr && n.findAttr("place.size") == nullptr) {
                 error(valign->line, valign->col,
@@ -621,6 +631,14 @@ struct Linker {
             const Attr* fmt = n.findAttr("format");
             if (textAttr != nullptr && fmt != nullptr) {
                 error(fmt->line, fmt->col, "text 与 format 二选一，不能都给（附录 B·B1）");
+            }
+        }
+        // §10：clip 载体是「有形状的节点」（rect / ellipse / path）。
+        // line 只有一条线、没有面积；以前 link 放过去，求值层静默不裁子节点。
+        if (n.type == "line") {
+            if (const Attr* clip = n.findAttr("stack.clip")) {
+                error(clip->line, clip->col,
+                      "line 没有面积，当不了裁剪载体（§10：载体是 rect / ellipse / path）");
             }
         }
         // §9.3：点表（.points）与点函数（.count + .point）互斥，而且必须成对出现

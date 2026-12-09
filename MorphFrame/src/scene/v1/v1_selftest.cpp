@@ -735,7 +735,9 @@ void checkSceneEvalSection() {
         }
     }
 
-    // 13) text：type.lines 只画前 N 行，但块高仍按全部行算（§B2·8）
+    // 13) text：type.lines 只画前 N 行，但块高仍按全部行算（§B2·8）。
+    //     实现上文字串仍是全文 + 一个"只留前 N 行"的局部裁剪矩形；
+    //     不能把串截短，否则 valign=middle/bottom 会把剩下的行重新居中/贴底。
     {
         const char* src =
             "text t {\n .type.fontSize = 10\n .type.lines = 1\n"
@@ -746,12 +748,131 @@ void checkSceneEvalSection() {
         if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
             ++gFailures;
             std::printf("  FAIL %-24s（%s）\n", "text lines", err.c_str());
-        } else if (cmds[0].text != "a" || !near(cmds[0].box.h, 3 * 10 * 1.4, 1e-2)) {
+        } else if (cmds[0].text != "a\nb\nc" || !near(cmds[0].box.h, 3 * 10 * 1.4, 1e-2) ||
+                   !cmds[0].hasTextClip || !near(cmds[0].textClip.y, 0, 1e-3) ||
+                   !near(cmds[0].textClip.h, 14, 1e-3)) {
             ++gFailures;
-            std::printf("  FAIL %-24s 文本「%s」高 %.2f\n", "text lines", cmds[0].text.c_str(),
-                        cmds[0].box.h);
+            std::printf("  FAIL %-24s 文本「%s」高 %.2f clip=(%.1f,%.1f) %d\n", "text lines",
+                        cmds[0].text.c_str(), cmds[0].box.h, cmds[0].textClip.y,
+                        cmds[0].textClip.h, cmds[0].hasTextClip ? 1 : 0);
         } else {
-            std::printf("  PASS %-24s 只画 1 行，块高按 3 行算\n", "text lines");
+            std::printf("  PASS %-24s 全文 + 只留前 1 行，块高按 3 行算\n", "text lines");
+        }
+    }
+
+    // 13b) §B2·8 的关键推论：valign=bottom 时 `lines` 不能让可见行往下跳。
+    //     块高 100、全文 3×14=42，块顶 = 100-42=58；只画 1 行时裁剪区仍是 58..72。
+    {
+        const char* src =
+            "text t {\n .place.size = (100, 100)\n .type.fontSize = 10\n .type.lines = 1\n"
+            " .type.valign = bottom\n .text = \"a\\nb\\nc\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "text lines + valign", err.c_str());
+        } else if (!cmds[0].hasTextClip || !near(cmds[0].textClip.y, 58, 1e-2) ||
+                   !near(cmds[0].textClip.h, 14, 1e-2) || cmds[0].valign != 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s clip=(%.2f, %.2f) valign=%d\n", "text lines + valign",
+                        cmds[0].textClip.y, cmds[0].textClip.h, cmds[0].valign);
+        } else {
+            std::printf("  PASS %-24s 可见行留在块顶（58..72），没有贴到盒底\n",
+                        "text lines + valign");
+        }
+    }
+
+    // 13c) 闭合 path 的 progress 必须走"最后一圈回来"那一段（pathLength 算的就是它）。
+    //      正方形周长 400，progress=0.9 → 走完 3 条边（300）再沿左边向上 60，末端 y=40；
+    //      以前只走到 300（75%），progress 在 (0.75,1) 区间里都停在左下角。
+    {
+        const char* src =
+            "path p {\n .closed = on\n"
+            " .points = [ (0, 0), (100, 0), (100, 100), (0, 100) ]\n"
+            " .paint.progress = 0.9\n .paint.stroke = fg\n .paint.width = 2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].points.size() < 2) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "闭合 path progress", err.c_str());
+        } else {
+            const ::mf::Vec2 end = cmds[0].points.back();
+            if (!near(end.x, 0, 1e-3) || !near(end.y, 40, 1e-3) || cmds[0].closed) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 末端期望 (0,40)，得到 (%.3f,%.3f)，closed=%d\n",
+                            "闭合 path progress", end.x, end.y, cmds[0].closed ? 1 : 0);
+            } else {
+                std::printf("  PASS %-24s 周长 400 走 90%% 沿左边走到 y=40\n", "闭合 path progress");
+            }
+        }
+    }
+
+    // 13d) 带 fill 的 path 写 dash：填充不受虚线影响，必须单独画整块（§A4）。
+    //      以前虚线分支把 fill 一起丢掉，整块 path 直接消失。
+    {
+        const char* src =
+            "path p {\n .closed = on\n .points = [ (0, 0), (100, 0), (100, 100), (0, 100) ]\n"
+            " .paint.color = accent\n .paint.stroke = fg\n .paint.width = 2\n"
+            " .paint.dash = (10, 5)\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.empty()) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "dash 不吞 fill", err.c_str());
+        } else if (!cmds[0].hasFill || cmds[0].hasStroke ||
+                   !near(cmds[0].fill.r, 1.0f, 1e-3)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 第一条应该是纯填充（fill=%d stroke=%d）\n", "dash 不吞 fill",
+                        cmds[0].hasFill ? 1 : 0, cmds[0].hasStroke ? 1 : 0);
+        } else {
+            std::printf("  PASS %-24s 先画整块填充，再画 %d 段虚线描边\n", "dash 不吞 fill",
+                        static_cast<int>(cmds.size()) - 1);
+        }
+    }
+
+    // 13e) path 的裁剪载体：`.count + .point` 与 `.points` 必须走同一条建点规则。
+    //      以前裁剪那条路只认 `.points`，count+point 的 path 静默不裁子节点。
+    {
+        const char* src =
+            "path mask {\n .count = 4\n .point = (50 + 30*cos(u*tau), 50 + 30*sin(u*tau))\n"
+            " .closed = on\n .paint.color = rgba(0, 0, 0, 0)\n .stack.clip = on\n"
+            " rect child { .place.pivot = (0, 0) .place.size = (10, 10) .paint.color = accent }\n"
+            "}\n";
+        Scene scene;
+        ParseError perr;
+        LinkResult link;
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!parseScene(src, scene, perr) || !linkScene(scene, link)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 解析 / 链接失败\n", "clip 认 count+point");
+        } else {
+            PreparedScene prepared;
+            EvalReport prepRep;
+            prepareScene(scene, prepared, prepRep);
+            DrawList list;
+            EvalReport rep;
+            FakeMetrics metrics;
+            evaluateFrame(prepared, testHost(), &metrics, 0.0, 0, 60.0, list, rep);
+            cmds.assign(list.cmds().begin(), list.cmds().end());
+            bool childClipped = false;
+            for (const Cmd& c : cmds) {
+                if (c.kind == CmdKind::Rect && c.hasFill && c.fill.r > 0.9f) {
+                    childClipped = !c.clipIds.empty();
+                }
+            }
+            if (!childClipped) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 子节点没有带裁剪 id\n", "clip 认 count+point");
+            } else {
+                std::printf("  PASS %-24s count+point 的 path 也建出了裁剪形状\n",
+                            "clip 认 count+point");
+            }
         }
     }
 
@@ -771,6 +892,68 @@ void checkSceneEvalSection() {
             std::printf("  FAIL %-24s 得到「%s」\n", "format 模板", cmds[0].text.c_str());
         } else {
             std::printf("  PASS %-24s 「%s」\n", "format 模板", cmds[0].text.c_str());
+        }
+    }
+
+    // 14b) 模板格式串只收 printf 简化版：`{t:n}` 这种以前会把 double 当指针
+    //      交给 snprintf（实测直接 fastfail）。现在必须是可解释的错误，不是崩溃。
+    {
+        const char* bad =
+            "text t {\n .place.size = (100, 20)\n .format = \"{t:n}\"\n .paint.color = fg\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (evalSceneSource(bad, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 非法格式串本该报错\n", "模板格式白名单");
+        } else if (err.find("格式") == std::string::npos) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 报错文案没有提格式：%s\n", "模板格式白名单", err.c_str());
+        } else {
+            std::printf("  PASS %-24s %s\n", "模板格式白名单", err.c_str());
+        }
+
+        const char* good =
+            "text t {\n .place.size = (100, 20)\n .format = \"{v:d}|{v:.1f}\"\n .value = 2.6\n"
+            " .paint.color = fg\n}\n";
+        ++gCases;
+        if (!evalSceneSource(good, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].text != "3|2.6") {
+            ++gFailures;
+            std::printf("  FAIL %-24s 合法格式算错了（%s）\n", "模板格式白名单（合法）",
+                        err.c_str());
+        } else {
+            std::printf("  PASS %-24s 「%s」\n", "模板格式白名单（合法）", cmds[0].text.c_str());
+        }
+    }
+
+    // 14c) A3：width 负数报错；负数字号 / 零行距也不能把渲染后端拖垮。
+    {
+        const char* negWidth =
+            "line l {\n .place.from = (0, 0)\n .place.to = (10, 0)\n .paint.color = fg\n"
+            " .paint.width = -2\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (evalSceneSource(negWidth, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 负线宽本该报错\n", "负线宽");
+        } else if (err.find("负数") == std::string::npos) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 报错文案不对：%s\n", "负线宽", err.c_str());
+        } else {
+            std::printf("  PASS %-24s %s\n", "负线宽", err.c_str());
+        }
+
+        const char* zeroFont =
+            "text t {\n .place.size = (100, 20)\n .type.fontSize = 0\n .text = \"x\"\n"
+            " .paint.color = fg\n}\n";
+        ++gCases;
+        if (evalSceneSource(zeroFont, 0.0, cmds, err)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 字号 0 本该报错\n", "字号 0");
+        } else {
+            std::printf("  PASS %-24s %s\n", "字号 0", err.c_str());
         }
     }
 
