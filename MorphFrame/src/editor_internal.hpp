@@ -31,12 +31,9 @@
 #include <vector>
 
 #include "editor.hpp"
+#include "editor_model.hpp"
 #include "render/draw_list.hpp"
 #include "render/renderer_d2d.hpp"
-#include "scene/scene_eval.hpp"
-#include "scene/scene_lexer.hpp"
-#include "scene/scene_parser.hpp"
-#include "scene/scene_types.hpp"
 #include "scene/v1/v1_scene.hpp"
 #include "theme.hpp"
 
@@ -127,7 +124,7 @@ struct LayoutDrag {
 // ===========================================================================
 
 struct NodeRef {
-    const scene::NodeDecl* node = nullptr;
+    const ed::NodeDecl* node = nullptr;
     int depth = 0;
 };
 
@@ -330,7 +327,7 @@ struct Editor {
     Renderer renderer;
     // 视图模型（轨道 / 节点表 / 体检 / 节点树在这上面读）。**不是**求值用的那一份：
     // 预览求值只认下面那棵 v1 语法树（和播放器 / 导出同一条路）。
-    scene::SceneDecl scene;
+    ed::SceneDecl scene;
     // v1 语法树 + 折好的帧表（§6 的键在加载时折成常量）。PreparedScene 里存的是
     // 「指向 v1Scene 的指针」，所以这两份**必须**是成员、而且每次重新解析都要成对换掉 ——
     // 换成局部变量就是悬空指针（播放器那边踩过这条，见 player.cpp 的注释）。
@@ -349,7 +346,7 @@ struct Editor {
     float uiScale = 1.0f;  // 界面缩放（DPI 初值，`:zoom` 可改）
 
     // ---- 数据面板 ----
-    scene::EvalStats stats;         // 当前帧的统计（节点表用，求值时顺手记）
+    ed::EvalStats stats;         // 当前帧的统计（节点表用，求值时顺手记）
     std::vector<Finding> findings;  // 体检结果（重新加载时重算）
 
     // ---- 帧开销热条（增量采样：每个心跳算一个点，开窗不卡）----
@@ -376,7 +373,7 @@ struct Editor {
     std::vector<EditRecord> redoStack;  // 撤销时把反向记录压进来（Ctrl+Y）
     TextState text;
     FindState find;
-    std::vector<scene::Token> tokens;  // 词法结果（着色 + 补全词表用）
+    std::vector<ed::Token> tokens;  // 词法结果（着色 + 补全词表用）
     bool tokensDirty = true;
 
     // 等宽字体的字宽（画的时候算一次，命中测试和光标定位也用它）。
@@ -592,10 +589,10 @@ std::string countText(long long n);
 // 关键帧时间写成源码里的样子：`0.5` / `1.25` / `2`（去掉多余的 0）
 std::string formatTime(double t);
 // 值的摘要（只读视图用；别和 scene 层的 describeValue 混）
-std::string valueText(const scene::Value& v);
-void flattenNodes(const std::vector<scene::NodeDecl>& nodes, int depth, std::vector<NodeRef>& out);
-long long trackCount(const scene::SceneDecl& scene, long long* keys);
-long long cmdsOf(const Editor& e, const scene::NodeDecl* node);
+std::string valueText(const ed::Value& v);
+void flattenNodes(const std::vector<ed::NodeDecl>& nodes, int depth, std::vector<NodeRef>& out);
+long long trackCount(const ed::SceneDecl& scene, long long* keys);
+long long cmdsOf(const Editor& e, const ed::NodeDecl* node);
 
 // 换一份场景：v1 语法树搬进 e.v1Scene，再折一遍帧表（先搬再折 —— PreparedScene 里
 // 存的是指向 v1Scene 的指针）。解析失败时不要调它：失败要保持上一版能跑的。
@@ -604,7 +601,7 @@ void adoptScene(Editor& e, v1::Scene&& scene);
 // 求值当前帧（预览、导出、统计共用同一条路）。失败时写 e.evalError。
 // 这条就是播放器 / 导出那条：v1::evaluateFrame + 宿主的颜色角色 + 真字宽。
 bool evaluateFrame(Editor& e, DrawList& out, int widthPx, int heightPx,
-                   scene::EvalStats* stats = nullptr);
+                   ed::EvalStats* stats = nullptr);
 
 // 热条采样：算一个点。返回 true = 还有下一个。
 bool stepHeat(Editor& e);

@@ -132,6 +132,7 @@
     <ClInclude Include="src\commands.hpp" />
     <ClInclude Include="src\editor.hpp" />
     <ClInclude Include="src\editor_internal.hpp" />
+    <ClInclude Include="src\editor_model.hpp" />
     <ClInclude Include="src\editor_scene.hpp" />
     <ClInclude Include="src\export_mf.hpp" />
     <ClInclude Include="src\player.hpp" />

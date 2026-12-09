@@ -455,16 +455,16 @@ Ink inkOfIdent(const std::string& word) {
     return Ink::Text;
 }
 
-Ink inkOfToken(const scene::Token& t) {
+Ink inkOfToken(const ed::Token& t) {
     switch (t.kind) {
-        case scene::TokKind::String:
-        case scene::TokKind::Color:
-        case scene::TokKind::Number:
+        case ed::TokKind::String:
+        case ed::TokKind::Color:
+        case ed::TokKind::Number:
             return Ink::Text;
-        case scene::TokKind::Ident:
+        case ed::TokKind::Ident:
             return inkOfIdent(t.text);
-        case scene::TokKind::Newline:
-        case scene::TokKind::End:
+        case ed::TokKind::Newline:
+        case ed::TokKind::End:
             return Ink::Text;
         default:
             return Ink::Dim;
@@ -516,7 +516,7 @@ int commentColOf(const std::string& line) {
 }
 
 // 把一行切成同色的连续段，铺满 [1, 行尾+1)。ti 是 token 游标（按行顺序走，一次到底）。
-std::vector<Span> lineSpans(const std::string& line, const std::vector<scene::Token>& toks,
+std::vector<Span> lineSpans(const std::string& line, const std::vector<ed::Token>& toks,
                             std::size_t& ti, int lineNo) {
     std::vector<Span> spans;
     const int len = colsOf(line);
@@ -530,17 +530,17 @@ std::vector<Span> lineSpans(const std::string& line, const std::vector<scene::To
     };
     std::vector<Tok> lineToks;
     for (std::size_t k = ti; k < toks.size() && toks[k].line == lineNo; ++k) {
-        const scene::Token& t = toks[k];
-        if (t.kind == scene::TokKind::Newline || t.kind == scene::TokKind::End) continue;
+        const ed::Token& t = toks[k];
+        if (t.kind == ed::TokKind::Newline || t.kind == ed::TokKind::End) continue;
         int endCol = t.col + colsOf(t.text);
         Ink ink = inkOfToken(t);
         // `.` + 标识符 合成一段（属性名），颜色按属性名走
-        if (t.kind == scene::TokKind::Dot && k + 1 < toks.size() &&
-            toks[k + 1].line == lineNo && toks[k + 1].kind == scene::TokKind::Ident) {
+        if (t.kind == ed::TokKind::Dot && k + 1 < toks.size() &&
+            toks[k + 1].line == lineNo && toks[k + 1].kind == ed::TokKind::Ident) {
             endCol = toks[k + 1].col + colsOf(toks[k + 1].text);
             ink = Ink::Structure;
         }
-        if (t.kind == scene::TokKind::Ident && k > 0 && toks[k - 1].kind == scene::TokKind::Dot &&
+        if (t.kind == ed::TokKind::Ident && k > 0 && toks[k - 1].kind == ed::TokKind::Dot &&
             toks[k - 1].line == lineNo) {
             continue;  // 已经并进上一段
         }
@@ -1131,7 +1131,7 @@ void buildTrackList(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
     const Rect r = L.inspector;
     const float listTop = r.y + L.panelHeader;
 
-    const scene::NodeDecl* node = nullptr;
+    const ed::NodeDecl* node = nullptr;
     if (e.selected >= 0 && e.selected < static_cast<int>(e.flat.size())) {
         node = e.flat[static_cast<std::size_t>(e.selected)].node;
     }
@@ -1169,7 +1169,7 @@ void buildTrackList(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
                 e.drag.hint, L.fsTiny, th.accent, kLeft, kMiddle, th.fontBody);
     }
     for (std::size_t pi = 0; pi < node->props.size(); ++pi) {
-        const scene::PropDecl& p = node->props[pi];
+        const ed::PropDecl& p = node->props[pi];
         if (y + L.rowH > r.bottom() - 4.0f * L.scale) break;
         ui.text(Rect{r.x + L.margin, y, 120.0f * L.scale, L.rowH}, p.key, L.fsSmall, th.ink,
                 kLeft, kMiddle, th.fontMono);
@@ -1185,7 +1185,7 @@ void buildTrackList(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
             // 关键帧：小方块，横坐标 = time*fps 那条尺子。
             // **实心 = 时间是纯数字（可以拖）；空心 = 时间是表达式（拖了会冲掉推导）**
             for (std::size_t ki = 0; ki < p.track.keys.size(); ++ki) {
-                const scene::Keyframe& k = p.track.keys[ki];
+                const ed::Keyframe& k = p.track.keys[ki];
                 const float x = xOfTime(k.time);
                 const bool beingDragged = e.drag.active && e.drag.prop == pi && e.drag.key == ki;
                 const float mw = 5.0f * L.scale;
@@ -1254,7 +1254,7 @@ void buildNodeTable(Editor& e, const Theme& th, const Layout& L, DrawList& ui) {
         const float rowTop = y;
         y += L.rowH;
         if (y <= rowsTop || rowTop >= r.bottom()) continue;
-        const scene::NodeDecl& n = *e.flat[static_cast<std::size_t>(idx)].node;
+        const ed::NodeDecl& n = *e.flat[static_cast<std::size_t>(idx)].node;
         const long long cmds = cmdsOf(e, &n);
         if (idx == e.selected) {
             ui.rect(Rect{r.x, rowTop, r.w, L.rowH}, th.accent.fade(0.06f));
@@ -2111,13 +2111,13 @@ int hitTestKey(const Editor& e, const Layout& L, int x, int y, std::size_t& prop
                std::size_t& keyIndex) {
     if (!L.hasInspector || e.tab != 0) return 0;
     if (e.selected < 0 || e.selected >= static_cast<int>(e.flat.size())) return 0;
-    const scene::NodeDecl* node = e.flat[static_cast<std::size_t>(e.selected)].node;
+    const ed::NodeDecl* node = e.flat[static_cast<std::size_t>(e.selected)].node;
     const TrackGeom g = trackGeom(L);
     const double duration = static_cast<double>(e.totalFrames) / std::max(1.0, e.fps);
     for (std::size_t p = 0; p < node->props.size(); ++p) {
         const float rowY = g.rowY0 + L.rowH * static_cast<float>(p);
         if (static_cast<float>(y) < rowY || static_cast<float>(y) > rowY + L.rowH) continue;
-        const scene::Track& tr = node->props[p].track;
+        const ed::Track& tr = node->props[p].track;
         for (std::size_t k = 0; k < tr.keys.size(); ++k) {
             const double u =
                 duration > 0.0 ? std::clamp(tr.keys[k].time / duration, 0.0, 1.0) : 0.0;
@@ -2135,10 +2135,10 @@ int hitTestKey(const Editor& e, const Layout& L, int x, int y, std::size_t& prop
 ValueTarget hitTestValue(const Editor& e, const Layout& L, int x, int y) {
     ValueTarget t;
     if (e.selected < 0 || e.selected >= static_cast<int>(e.flat.size())) return t;
-    const scene::NodeDecl* node = e.flat[static_cast<std::size_t>(e.selected)].node;
+    const ed::NodeDecl* node = e.flat[static_cast<std::size_t>(e.selected)].node;
     const TrackGeom g = trackGeom(L);
 
-    const auto fill = [&e, node, &t](const scene::Value& v, const scene::PropDecl& p) {
+    const auto fill = [&e, node, &t](const ed::Value& v, const ed::PropDecl& p) {
         if (v.line <= 0) return false;
         const std::size_t ln = static_cast<std::size_t>(v.line);
         t.ok = true;
@@ -2148,7 +2148,7 @@ ValueTarget hitTestValue(const Editor& e, const Layout& L, int x, int y) {
         t.label = node->name + "." + p.key;
         t.nodeType = node->type;
         t.prop = p.key;
-        t.isColor = (v.kind == scene::ValueKind::Color);
+        t.isColor = (v.kind == ed::ValueKind::Color);
         t.text = e.src.text.substr(
             e.src.lineBegin[ln] + e.src.byteInLine(ln, v.col),
             e.src.byteInLine(ln, v.endCol + 1) - e.src.byteInLine(ln, v.col));
@@ -2164,7 +2164,7 @@ ValueTarget hitTestValue(const Editor& e, const Layout& L, int x, int y) {
     for (prop = 0; prop < node->props.size(); ++prop) {
         const float rowY = g.rowY0 + L.rowH * static_cast<float>(prop);
         if (static_cast<float>(y) < rowY || static_cast<float>(y) > rowY + L.rowH) continue;
-        const scene::PropDecl& p = node->props[prop];
+        const ed::PropDecl& p = node->props[prop];
         if (!p.track.isConstant || p.track.isExpr) return t;  // 表达式不在这里改
         if (static_cast<float>(x) < g.trackX - 40.0f * L.scale) return t;
         fill(p.track.constant, p);

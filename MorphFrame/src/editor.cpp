@@ -45,7 +45,6 @@
 #include <vector>
 
 #include "render/image_io.hpp"
-#include "scene/scene_eval.hpp"
 #include "text_util.hpp"
 
 namespace mf {
@@ -75,17 +74,17 @@ std::string formatTime(double t) {
     return s == "-0" ? std::string("0") : s;
 }
 
-std::string widthText(const scene::Value& v) {
-    if (v.number.role == scene::WidthRole::None) {
+std::string widthText(const ed::Value& v) {
+    if (v.number.role == ed::WidthRole::None) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%g", v.number.value);
         return buf;
     }
-    return scene::widthRoleName(v.number.role);
+    return ed::widthRoleName(v.number.role);
 }
 
-std::string valueText(const scene::Value& v) {
-    using scene::ValueKind;
+std::string valueText(const ed::Value& v) {
+    using ed::ValueKind;
     char buf[80];
     switch (v.kind) {
         case ValueKind::Number:
@@ -95,7 +94,7 @@ std::string valueText(const scene::Value& v) {
                           static_cast<double>(v.vec.y));
             return buf;
         case ValueKind::Color:
-            if (v.color.role != scene::ColorRole::None) return scene::colorRoleName(v.color.role);
+            if (v.color.role != ed::ColorRole::None) return ed::colorRoleName(v.color.role);
             return "#" + v.text;
         case ValueKind::Text: {
             std::string s = v.text;
@@ -107,23 +106,23 @@ std::string valueText(const scene::Value& v) {
     }
 }
 
-void flattenNodes(const std::vector<scene::NodeDecl>& nodes, int depth, std::vector<NodeRef>& out) {
-    for (const scene::NodeDecl& n : nodes) {
+void flattenNodes(const std::vector<ed::NodeDecl>& nodes, int depth, std::vector<NodeRef>& out) {
+    for (const ed::NodeDecl& n : nodes) {
         out.push_back(NodeRef{&n, depth});
         flattenNodes(n.children, depth + 1, out);
     }
 }
 
 // 场景里有多少条轨道（有 keyframe 或表达式的属性行）
-long long trackCount(const scene::SceneDecl& scene, long long* keys) {
+long long trackCount(const ed::SceneDecl& scene, long long* keys) {
     long long tracks = 0;
     long long totalKeys = 0;
     struct Walk {
         long long& t;
         long long& k;
-        void operator()(const std::vector<scene::NodeDecl>& nodes) const {
-            for (const scene::NodeDecl& n : nodes) {
-                for (const scene::PropDecl& p : n.props) {
+        void operator()(const std::vector<ed::NodeDecl>& nodes) const {
+            for (const ed::NodeDecl& n : nodes) {
+                for (const ed::PropDecl& p : n.props) {
                     if (p.track.isExpr || !p.track.keys.empty()) ++t;
                     k += static_cast<long long>(p.track.keys.size());
                 }
@@ -136,7 +135,7 @@ long long trackCount(const scene::SceneDecl& scene, long long* keys) {
     return tracks;
 }
 
-long long cmdsOf(const Editor& e, const scene::NodeDecl* node) {
+long long cmdsOf(const Editor& e, const ed::NodeDecl* node) {
     for (const auto& entry : e.stats.perNode) {
         if (entry.first == node) return entry.second;
     }
@@ -190,7 +189,7 @@ void adoptScene(Editor& e, v1::Scene&& scene) {
 }
 
 bool evaluateFrame(Editor& e, DrawList& out, int widthPx, int heightPx,
-                   scene::EvalStats* stats) {
+                   ed::EvalStats* stats) {
     // v1 的画布在场景里（§4 的 global.canvas），求值不看窗口尺寸 —— 画面由 draw_list 的
     // 相机按 canvas 铺满。这两个参数留着是为了调用点不区分「谁在求值」。
     (void)widthPx;
@@ -487,7 +486,7 @@ bool applySpanText(SourceText& src, int line, int col, int endCol, const std::st
 }
 
 // 把某个关键帧的时间替换成 newTime：只动源码里那一段数字，别的字节不碰。
-bool setKeyframeTimeText(SourceText& src, const scene::Keyframe& k, double newTime,
+bool setKeyframeTimeText(SourceText& src, const ed::Keyframe& k, double newTime,
                          std::string& before, std::string& error) {
     if (!k.timeLiteral) {
         error = "这个关键帧的时间是表达式（`@t1` 之类），拖动会冲掉推导；先改成数字再拖";
@@ -515,8 +514,8 @@ void setFrame(Editor& e, long long frame) {
 }
 
 // 两个值是不是同一个（体检用：整条轨道值都一样 == 常量）
-bool sameValue(const scene::Value& a, const scene::Value& b) {
-    using scene::ValueKind;
+bool sameValue(const ed::Value& a, const ed::Value& b) {
+    using ed::ValueKind;
     if (a.kind != b.kind) return false;
     switch (a.kind) {
         case ValueKind::Number:
@@ -540,20 +539,20 @@ void collectFindings(Editor& e) {
     const double duration = static_cast<double>(e.totalFrames) / std::max(1.0, e.fps);
 
     for (const NodeRef& ref : e.flat) {
-        const scene::NodeDecl& n = *ref.node;
-        for (const scene::PropDecl& p : n.props) {
-            const scene::Track& tr = p.track;
+        const ed::NodeDecl& n = *ref.node;
+        for (const ed::PropDecl& p : n.props) {
+            const ed::Track& tr = p.track;
             if (tr.isExpr) continue;
 
             // 属性 key 是 v1 的完整路径（`stack.visible` / `stack.alpha`），不是 v0.2 的裸名 ——
             // 视图模型换了之后这两条体检最容易静默失效，所以在这里写全。
             if (p.key == "stack.visible" && tr.isConstant &&
-                tr.constant.kind == scene::ValueKind::Word && tr.constant.text == "off") {
+                tr.constant.kind == ed::ValueKind::Word && tr.constant.text == "off") {
                 e.findings.push_back(
                     Finding{tr.line, "`stack.visible = off` 的节点永远不画（可以删掉）"});
             }
             if (p.key == "stack.alpha" && tr.isConstant &&
-                tr.constant.kind == scene::ValueKind::Number) {
+                tr.constant.kind == ed::ValueKind::Number) {
                 const double v = tr.constant.number.value;
                 if (v >= 0.999) {
                     e.findings.push_back(
@@ -580,7 +579,7 @@ void collectFindings(Editor& e) {
                                                      "s，超过时长；后半段看不到"});
                 }
                 bool allSame = true;
-                for (const scene::Keyframe& k : tr.keys) {
+                for (const ed::Keyframe& k : tr.keys) {
                     if (!sameValue(k.value, tr.keys.front().value)) {
                         allSame = false;
                         break;
@@ -612,8 +611,8 @@ void invalidateTokens(Editor& e) { e.tokensDirty = true; }
 // 默认选中第一个「有东西可看」的节点（有轨道/关键帧的那个），右栏一打开就有内容
 void pickDefaultSelection(Editor& e) {
     for (std::size_t i = 0; i < e.flat.size(); ++i) {
-        const scene::NodeDecl* n = e.flat[i].node;
-        for (const scene::PropDecl& p : n->props) {
+        const ed::NodeDecl* n = e.flat[i].node;
+        for (const ed::PropDecl& p : n->props) {
             if (p.track.isExpr || !p.track.keys.empty()) {
                 e.selected = static_cast<int>(i);
                 return;
@@ -659,7 +658,7 @@ bool applyText(Editor& e, const std::string& next, bool save) {
     // 场景前端只有 v1（design\mfscene-v1.md）：解析 → 链接 → 视图模型。
     // 报错文案与行列都用 v1 的（§11 的源窗口），UI 只认 errorLine / errorCol。
     v1::Scene v1Scene;  // 第 ③ 步预览求值要用它，先在这儿接住
-    scene::SceneDecl decl;
+    ed::SceneDecl decl;
     std::string error;
     int errorLine = 0;
     int errorCol = 0;
@@ -845,8 +844,8 @@ std::string lowerAscii2(std::string s) {
 // **语言词跳过**：它们已经在补全池里了，再列一遍只会让同一个词出现两次。
 void collectFileWords(const Editor& e, std::vector<CompItem>& out) {
     std::vector<std::string> seen;
-    for (const scene::Token& t : e.tokens) {
-        if (t.kind != scene::TokKind::Ident) continue;
+    for (const ed::Token& t : e.tokens) {
+        if (t.kind != ed::TokKind::Ident) continue;
         if (t.text.size() < 2) continue;
         if (wordPool().words.count(t.text) != 0) continue;  // 语言词：池里有了
         if (std::find(seen.begin(), seen.end(), t.text) != seen.end()) continue;
@@ -1517,7 +1516,7 @@ bool redoEdit(Editor& e) {
 void ensureTokens(Editor& e) {
     if (!e.tokensDirty) return;
     e.tokens.clear();
-    scene::Diag diag;
+    ed::Diag diag;
     // 词法只有 v1 这一套（editor_scene.cpp 里把 v1 的 tok 映射成编辑器的 TokKind）；
     // 失败也保留已经切出来的 token —— 敲到一半的字符串不该让整篇代码掉色。
     (void)tokenizeForEditor(e.src.text, e.tokens, diag);
@@ -1542,7 +1541,7 @@ bool loadScene(Editor& e) {
     e.savedText = e.src.text;
     e.dirty = false;
     e.parseError.clear();
-    e.scene = scene::SceneDecl{};
+    e.scene = ed::SceneDecl{};
     e.scene.path = e.path;
     e.flat.clear();
     e.selected = -1;
@@ -1573,7 +1572,7 @@ bool loadScene(Editor& e) {
 // 只重新解析（拖动预览、撤销的中间步骤用；不碰磁盘）
 bool parseInto(Editor& e, const std::string& text, std::string& error) {
     v1::Scene v1Scene;
-    scene::SceneDecl decl;
+    ed::SceneDecl decl;
     int errorLine = 0;
     int errorCol = 0;
     if (!parseForEditor(text, e.path, v1Scene, decl, error, errorLine, errorCol)) {
@@ -1601,9 +1600,9 @@ bool findValueTarget(const Editor& e, const std::string& nodeDotProp, ValueTarge
     const std::string propName = nodeDotProp.substr(dot + 1);
     for (const NodeRef& ref : e.flat) {
         if (ref.node->name != nodeName) continue;
-        for (const scene::PropDecl& p : ref.node->props) {
+        for (const ed::PropDecl& p : ref.node->props) {
             if (p.key != propName || !p.track.isConstant || p.track.isExpr) continue;
-            const scene::Value& v = p.track.constant;
+            const ed::Value& v = p.track.constant;
             if (v.line <= 0) return false;
             const std::size_t ln = static_cast<std::size_t>(v.line);
             t.ok = true;
@@ -1613,7 +1612,7 @@ bool findValueTarget(const Editor& e, const std::string& nodeDotProp, ValueTarge
             t.label = nodeName + "." + propName;
             t.nodeType = ref.node->type;
             t.prop = propName;
-            t.isColor = (v.kind == scene::ValueKind::Color);
+            t.isColor = (v.kind == ed::ValueKind::Color);
             t.text = e.src.text.substr(
                 e.src.lineBegin[ln] + e.src.byteInLine(ln, v.col),
                 e.src.byteInLine(ln, v.endCol + 1) - e.src.byteInLine(ln, v.col));
@@ -1661,7 +1660,7 @@ bool commitValue(Editor& e) {
     }
     // 先确认改完还能解析：不能就把输入框留着，文件一个字都不动
     v1::Scene v1Scene;
-    scene::SceneDecl check;
+    ed::SceneDecl check;
     int errorLine = 0;
     int errorCol = 0;
     if (!parseForEditor(tmp.text, e.path, v1Scene, check, error, errorLine, errorCol)) {
@@ -3318,7 +3317,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     std::size_t prop = 0;
                     std::size_t key = 0;
                     if (hitTestKey(*e, L, x, y, prop, key)) {
-                        const scene::Keyframe& k =
+                        const ed::Keyframe& k =
                             e->flat[static_cast<std::size_t>(e->selected)].node->props[prop]
                                 .track.keys[key];
                         if (!k.timeLiteral) {
@@ -4641,11 +4640,11 @@ int runEditorImpl(const EditorOptions& opt) {
 
 namespace {
 
-const scene::NodeDecl* findNodeNamed(const std::vector<scene::NodeDecl>& nodes,
+const ed::NodeDecl* findNodeNamed(const std::vector<ed::NodeDecl>& nodes,
                                     const std::string& name) {
-    for (const scene::NodeDecl& n : nodes) {
+    for (const ed::NodeDecl& n : nodes) {
         if (n.name == name) return &n;
-        if (const scene::NodeDecl* hit = findNodeNamed(n.children, name)) return hit;
+        if (const ed::NodeDecl* hit = findNodeNamed(n.children, name)) return hit;
     }
     return nullptr;
 }
@@ -4679,19 +4678,19 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
     SourceText src;
     if (!readAllText(path, src, error)) return false;
     v1::Scene v1Scene;
-    scene::SceneDecl scene;
+    ed::SceneDecl scene;
     int errorLine = 0;
     int errorCol = 0;
     if (!parseForEditor(src.text, path, v1Scene, scene, error, errorLine, errorCol)) {
         return false;
     }
-    const scene::NodeDecl* node = findNodeNamed(scene.children, nodeName);
+    const ed::NodeDecl* node = findNodeNamed(scene.children, nodeName);
     if (node == nullptr) {
         error = "场景里没有节点 `" + nodeName + "`";
         return false;
     }
-    const scene::PropDecl* prop = nullptr;
-    for (const scene::PropDecl& p : node->props) {
+    const ed::PropDecl* prop = nullptr;
+    for (const ed::PropDecl& p : node->props) {
         if (p.key == propName) {
             prop = &p;
             break;
@@ -4705,7 +4704,7 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
         error = "`" + nodeAndProp + "` 是表达式，不是常量 —— 要改就改源码里的表达式";
         return false;
     }
-    const scene::Value* value = nullptr;
+    const ed::Value* value = nullptr;
     if (keyIndex < 0) {
         if (!prop->track.isConstant) {
             error = "`" + nodeAndProp + "` 是关键帧轨道，请写成 " + nodeAndProp + "@<序号>";
@@ -4733,7 +4732,7 @@ bool setValueInFileImpl(const std::string& path, const std::string& target,
         return true;
     }
     v1::Scene checkScene;
-    scene::SceneDecl check;
+    ed::SceneDecl check;
     int checkLine = 0;
     int checkCol = 0;
     if (!parseForEditor(src.text, path, checkScene, check, error, checkLine, checkCol)) {
@@ -4760,19 +4759,19 @@ bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndP
     SourceText src;
     if (!readAllText(path, src, error)) return false;
     v1::Scene v1Scene;
-    scene::SceneDecl scene;
+    ed::SceneDecl scene;
     int errorLine = 0;
     int errorCol = 0;
     if (!parseForEditor(src.text, path, v1Scene, scene, error, errorLine, errorCol)) {
         return false;
     }
-    const scene::NodeDecl* node = findNodeNamed(scene.children, nodeName);
+    const ed::NodeDecl* node = findNodeNamed(scene.children, nodeName);
     if (node == nullptr) {
         error = "场景里没有节点 `" + nodeName + "`";
         return false;
     }
-    const scene::PropDecl* prop = nullptr;
-    for (const scene::PropDecl& p : node->props) {
+    const ed::PropDecl* prop = nullptr;
+    for (const ed::PropDecl& p : node->props) {
         if (p.key == propName) {
             prop = &p;
             break;
@@ -4791,7 +4790,7 @@ bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndP
                 std::to_string(prop->track.keys.size()) + " 个关键帧（序号从 0 起）";
         return false;
     }
-    const scene::Keyframe& k = prop->track.keys[static_cast<std::size_t>(keyIndex)];
+    const ed::Keyframe& k = prop->track.keys[static_cast<std::size_t>(keyIndex)];
     if (!k.timeSet) {
         error = "第 " + std::to_string(keyIndex) + " 个关键帧的时间是隐含的（0 秒），源码里没有 `@`";
         return false;
@@ -4805,7 +4804,7 @@ bool moveKeyframeInFileImpl(const std::string& path, const std::string& nodeAndP
         return true;
     }
     v1::Scene checkScene;
-    scene::SceneDecl check;
+    ed::SceneDecl check;
     int checkLine = 0;
     int checkCol = 0;
     if (!parseForEditor(src.text, path, checkScene, check, error, checkLine, checkCol)) {

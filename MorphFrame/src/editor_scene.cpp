@@ -72,13 +72,13 @@ bool timeOrScopeName(const std::string& n) {
 }
 
 // v1 的六个颜色角色 → 视图模型的 ColorRole（主题角色的映射，和播放器 §A1 那份一致）
-bool colorRoleOf(const std::string& name, scene::ColorRole& out) {
-    if (name == "bg") out = scene::ColorRole::Bg;
-    else if (name == "bgAlt") out = scene::ColorRole::Surface;
-    else if (name == "fg") out = scene::ColorRole::Ink;
-    else if (name == "fgDim") out = scene::ColorRole::InkDim;
-    else if (name == "accent") out = scene::ColorRole::Accent;
-    else if (name == "accent2") out = scene::ColorRole::Accent2;
+bool colorRoleOf(const std::string& name, ed::ColorRole& out) {
+    if (name == "bg") out = ed::ColorRole::Bg;
+    else if (name == "bgAlt") out = ed::ColorRole::Surface;
+    else if (name == "fg") out = ed::ColorRole::Ink;
+    else if (name == "fgDim") out = ed::ColorRole::InkDim;
+    else if (name == "accent") out = ed::ColorRole::Accent;
+    else if (name == "accent2") out = ed::ColorRole::Accent2;
     else return false;
     return true;
 }
@@ -86,17 +86,17 @@ bool colorRoleOf(const std::string& name, scene::ColorRole& out) {
 // 纯字面量 → 视图模型的值。false = 这不是字面量（调用方按表达式处理）。
 // 注意枚举词和颜色角色都走 Ident：颜色角色先判，这样 `.paint.color = fg` 在
 // 数据面板里显示 `fg`（而不是一个算好的色值），双击改值也能给颜色候选。
-bool literalValue(const v1::Expr& e, scene::Value& out) {
+bool literalValue(const v1::Expr& e, ed::Value& out) {
     double num = 0.0;
     if (numberLiteral(e, num)) {
-        out.kind = scene::ValueKind::Number;
-        out.number.role = scene::WidthRole::None;
+        out.kind = ed::ValueKind::Number;
+        out.number.role = ed::WidthRole::None;
         out.number.value = num;
         return true;
     }
     switch (e.kind) {
         case v1::ExprKind::String:
-            out.kind = scene::ValueKind::Text;
+            out.kind = ed::ValueKind::Text;
             out.text = e.text;
             return true;
         case v1::ExprKind::Vector: {
@@ -104,14 +104,14 @@ bool literalValue(const v1::Expr& e, scene::Value& out) {
             double x = 0.0;
             double y = 0.0;
             if (!numberLiteral(*e.args[0], x) || !numberLiteral(*e.args[1], y)) return false;
-            out.kind = scene::ValueKind::Vec2;
+            out.kind = ed::ValueKind::Vec2;
             out.vec = Vec2{static_cast<float>(x), static_cast<float>(y)};
             return true;
         }
         case v1::ExprKind::Ident: {
-            scene::ColorRole role = scene::ColorRole::None;
+            ed::ColorRole role = ed::ColorRole::None;
             if (colorRoleOf(e.text, role)) {
-                out.kind = scene::ValueKind::Color;
+                out.kind = ed::ValueKind::Color;
                 out.color.role = role;
                 return true;
             }
@@ -119,7 +119,7 @@ bool literalValue(const v1::Expr& e, scene::Value& out) {
             if (timeOrScopeName(e.text)) return false;
             // 其余名字（枚举词、`pi` / `tau` / `e`）原样保留：
             // 显示 "tau" 比显示 6.28319 更接近作者写的东西，改值也不会把它悄悄换成小数。
-            out.kind = scene::ValueKind::Word;
+            out.kind = ed::ValueKind::Word;
             out.text = e.text;
             return true;
         }
@@ -129,20 +129,20 @@ bool literalValue(const v1::Expr& e, scene::Value& out) {
 }
 
 // 折出来的常量 → 视图模型的值（帧表键值用：作者可能写 `@0 2 * 3`，链接期已经折好）
-scene::Value valueFromFolded(const v1::Value& v) {
-    scene::Value out;
+ed::Value valueFromFolded(const v1::Value& v) {
+    ed::Value out;
     switch (v.kind) {
         case v1::ValueKind::Number:
-            out.kind = scene::ValueKind::Number;
+            out.kind = ed::ValueKind::Number;
             out.number.value = v.number;
             break;
         case v1::ValueKind::Vector:
-            out.kind = scene::ValueKind::Vec2;
+            out.kind = ed::ValueKind::Vec2;
             out.vec = Vec2{static_cast<float>(v.vec.x), static_cast<float>(v.vec.y)};
             break;
         case v1::ValueKind::Color: {
-            out.kind = scene::ValueKind::Color;
-            out.color.role = scene::ColorRole::None;
+            out.kind = ed::ValueKind::Color;
+            out.color.role = ed::ColorRole::None;
             const auto toByte = [](double c) {
                 const double x = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
                 return static_cast<int>(x * 255.0 + 0.5);
@@ -157,29 +157,29 @@ scene::Value valueFromFolded(const v1::Value& v) {
             break;
         }
         case v1::ValueKind::String:
-            out.kind = scene::ValueKind::Text;
+            out.kind = ed::ValueKind::Text;
             out.text = v.text;
             break;
         case v1::ValueKind::Enum:
-            out.kind = scene::ValueKind::Word;
+            out.kind = ed::ValueKind::Word;
             out.text = v.text;
             break;
         case v1::ValueKind::Bool:
             // bool 不是属性类型（§5.2），只有表达式内部才有；这里只求不给视图爆掉
-            out.kind = scene::ValueKind::Word;
+            out.kind = ed::ValueKind::Word;
             out.text = v.boolean ? "on" : "off";
             break;
     }
     return out;
 }
 
-scene::Ease easeOf(v1::Easing e) {
+ed::Ease easeOf(v1::Easing e) {
     switch (e) {
-        case v1::Easing::Linear: return scene::Ease::Linear;
-        case v1::Easing::EaseIn: return scene::Ease::In;
-        case v1::Easing::EaseOut: return scene::Ease::Out;
-        case v1::Easing::EaseInOut: return scene::Ease::InOut;
-        default: return scene::Ease::Linear;
+        case v1::Easing::Linear: return ed::Ease::Linear;
+        case v1::Easing::EaseIn: return ed::Ease::In;
+        case v1::Easing::EaseOut: return ed::Ease::Out;
+        case v1::Easing::EaseInOut: return ed::Ease::InOut;
+        default: return ed::Ease::Linear;
     }
 }
 
@@ -211,13 +211,13 @@ void fillWordPositions(const std::string& source, int line, int col, int& endCol
 // ---------------------------------------------------------------------------
 // 值源 → 轨道
 // ---------------------------------------------------------------------------
-void convertValueSource(const v1::Attr& attr, const std::string& source, scene::Track& tr) {
+void convertValueSource(const v1::Attr& attr, const std::string& source, ed::Track& tr) {
     tr.line = attr.line;
     const v1::ValueSource& vs = attr.value;
 
     switch (vs.kind) {
         case v1::ValueSource::Kind::Expr: {
-            scene::Value literal;
+            ed::Value literal;
             if (vs.expr && literalValue(*vs.expr, literal)) {
                 literal.line = vs.expr->line;
                 literal.col = vs.expr->col;
@@ -253,7 +253,7 @@ void convertValueSource(const v1::Attr& attr, const std::string& source, scene::
     tr.keys.reserve(vs.keys.size());
     for (std::size_t i = 0; i < vs.keys.size(); ++i) {
         const v1::Key& k = vs.keys[i];
-        scene::Keyframe kf;
+        ed::Keyframe kf;
         kf.timeSet = true;
         kf.line = k.line;
         kf.timeLine = k.line;
@@ -265,7 +265,7 @@ void convertValueSource(const v1::Attr& attr, const std::string& source, scene::
         if (i < folded.keys.size()) kf.time = folded.keys[i].time;
 
         if (k.value) {
-            scene::Value keyValue;
+            ed::Value keyValue;
             if (!literalValue(*k.value, keyValue) && i < folded.keys.size()) {
                 keyValue = valueFromFolded(folded.keys[i].value);
             }
@@ -291,7 +291,7 @@ void convertValueSource(const v1::Attr& attr, const std::string& source, scene::
 // ---------------------------------------------------------------------------
 // 节点
 // ---------------------------------------------------------------------------
-void convertNode(const v1::Node& n, const std::string& source, scene::NodeDecl& out,
+void convertNode(const v1::Node& n, const std::string& source, ed::NodeDecl& out,
                  int& order, double& maxKeyTime) {
     out.type = n.type;
     // §4：匿名 `global` 的默认名就是 `global` —— 节点树显示它，`global.canvas` 这类
@@ -303,7 +303,7 @@ void convertNode(const v1::Node& n, const std::string& source, scene::NodeDecl& 
 
     out.props.reserve(n.attrs.size());
     for (const v1::Attr& a : n.attrs) {
-        scene::PropDecl p;
+        ed::PropDecl p;
         p.key = a.pathText();  // 完整路径（paint.color）：和 --set-value 的写法一致
         p.line = a.line;
         p.col = a.col;
@@ -326,8 +326,8 @@ void convertNode(const v1::Node& n, const std::string& source, scene::NodeDecl& 
 }  // namespace
 
 void toViewModel(const v1::Scene& src, const std::string& path, const std::string& source,
-                 scene::SceneDecl& out) {
-    out = scene::SceneDecl{};
+                 ed::SceneDecl& out) {
+    out = ed::SceneDecl{};
     out.path = path;
 
     int order = 0;
@@ -354,8 +354,8 @@ void toViewModel(const v1::Scene& src, const std::string& path, const std::strin
             const v1::Expr* e =
                 (canvas->value.kind == v1::ValueSource::Kind::Expr) ? canvas->value.expr.get()
                                                                     : nullptr;
-            scene::Value v;
-            if (e != nullptr && literalValue(*e, v) && v.kind == scene::ValueKind::Vec2) {
+            ed::Value v;
+            if (e != nullptr && literalValue(*e, v) && v.kind == ed::ValueKind::Vec2) {
                 out.canvasW = v.vec.x;
                 out.canvasH = v.vec.y;
             }
@@ -388,7 +388,7 @@ void toViewModel(const v1::Scene& src, const std::string& path, const std::strin
 }
 
 bool parseForEditor(const std::string& text, const std::string& path, v1::Scene& outScene,
-                    scene::SceneDecl& outDecl, std::string& error, int& line, int& col) {
+                    ed::SceneDecl& outDecl, std::string& error, int& line, int& col) {
     line = 0;
     col = 0;
 
@@ -421,7 +421,7 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 }
 
 // ---------------------------------------------------------------------------
-// 词法：v1 token → 编辑器认的 scene::TokKind
+// 词法：v1 token → 编辑器认的 ed::TokKind
 // ---------------------------------------------------------------------------
 // 编辑器那一侧只按 token 的 kind 上色（editor_views.cpp 的 inkOfToken），所以映射只要
 // **颜色等价**就够，不需要把 v1 的语义带过去。三处「v0.2 没有对应词」的处理：
@@ -431,47 +431,47 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 //     着色和补全都靠词表认它们（v1 那边它们不是「类型词」而是关键字，见 v1_names）。
 namespace {
 
-scene::TokKind mapKind(v1::Tok k) {
+ed::TokKind mapKind(v1::Tok k) {
     switch (k) {
-        case v1::Tok::End: return scene::TokKind::End;
-        case v1::Tok::Ident: return scene::TokKind::Ident;
-        case v1::Tok::Number: return scene::TokKind::Number;
-        case v1::Tok::String: return scene::TokKind::String;
-        case v1::Tok::LBrace: return scene::TokKind::LBrace;
-        case v1::Tok::RBrace: return scene::TokKind::RBrace;
-        case v1::Tok::LParen: return scene::TokKind::LParen;
-        case v1::Tok::RParen: return scene::TokKind::RParen;
-        case v1::Tok::LBracket: return scene::TokKind::LBracket;
-        case v1::Tok::RBracket: return scene::TokKind::RBracket;
-        case v1::Tok::Comma: return scene::TokKind::Comma;
-        case v1::Tok::Semi: return scene::TokKind::Comma;  // 见上
-        case v1::Tok::At: return scene::TokKind::At;
-        case v1::Tok::Dot: return scene::TokKind::Dot;
-        case v1::Tok::Assign: return scene::TokKind::Equals;
-        case v1::Tok::Plus: return scene::TokKind::Plus;
-        case v1::Tok::Minus: return scene::TokKind::Minus;
-        case v1::Tok::Star: return scene::TokKind::Star;
-        case v1::Tok::Slash: return scene::TokKind::Slash;
-        case v1::Tok::Percent: return scene::TokKind::Percent;
-        case v1::Tok::Caret: return scene::TokKind::Star;  // 见上
-        case v1::Tok::Lt: return scene::TokKind::Lt;
-        case v1::Tok::Le: return scene::TokKind::Le;
-        case v1::Tok::Gt: return scene::TokKind::Gt;
-        case v1::Tok::Ge: return scene::TokKind::Ge;
-        case v1::Tok::EqEq: return scene::TokKind::EqEq;
-        case v1::Tok::NotEq: return scene::TokKind::Ne;
+        case v1::Tok::End: return ed::TokKind::End;
+        case v1::Tok::Ident: return ed::TokKind::Ident;
+        case v1::Tok::Number: return ed::TokKind::Number;
+        case v1::Tok::String: return ed::TokKind::String;
+        case v1::Tok::LBrace: return ed::TokKind::LBrace;
+        case v1::Tok::RBrace: return ed::TokKind::RBrace;
+        case v1::Tok::LParen: return ed::TokKind::LParen;
+        case v1::Tok::RParen: return ed::TokKind::RParen;
+        case v1::Tok::LBracket: return ed::TokKind::LBracket;
+        case v1::Tok::RBracket: return ed::TokKind::RBracket;
+        case v1::Tok::Comma: return ed::TokKind::Comma;
+        case v1::Tok::Semi: return ed::TokKind::Comma;  // 见上
+        case v1::Tok::At: return ed::TokKind::At;
+        case v1::Tok::Dot: return ed::TokKind::Dot;
+        case v1::Tok::Assign: return ed::TokKind::Equals;
+        case v1::Tok::Plus: return ed::TokKind::Plus;
+        case v1::Tok::Minus: return ed::TokKind::Minus;
+        case v1::Tok::Star: return ed::TokKind::Star;
+        case v1::Tok::Slash: return ed::TokKind::Slash;
+        case v1::Tok::Percent: return ed::TokKind::Percent;
+        case v1::Tok::Caret: return ed::TokKind::Star;  // 见上
+        case v1::Tok::Lt: return ed::TokKind::Lt;
+        case v1::Tok::Le: return ed::TokKind::Le;
+        case v1::Tok::Gt: return ed::TokKind::Gt;
+        case v1::Tok::Ge: return ed::TokKind::Ge;
+        case v1::Tok::EqEq: return ed::TokKind::EqEq;
+        case v1::Tok::NotEq: return ed::TokKind::Ne;
         case v1::Tok::KwIf:
         case v1::Tok::KwAnd:
         case v1::Tok::KwOr:
         case v1::Tok::KwNot:
-        case v1::Tok::KwOver: return scene::TokKind::Ident;  // 见上（text 保留原词）
+        case v1::Tok::KwOver: return ed::TokKind::Ident;  // 见上（text 保留原词）
     }
-    return scene::TokKind::Ident;
+    return ed::TokKind::Ident;
 }
 
 }  // namespace
 
-bool tokenizeForEditor(const std::string& text, std::vector<scene::Token>& out, scene::Diag& diag) {
+bool tokenizeForEditor(const std::string& text, std::vector<ed::Token>& out, ed::Diag& diag) {
     std::vector<v1::Token> tokens;
     v1::LexError error;
     const bool ok = v1::tokenize(text, tokens, error);
@@ -479,7 +479,7 @@ bool tokenizeForEditor(const std::string& text, std::vector<scene::Token>& out, 
     out.clear();
     out.reserve(tokens.size());
     for (const v1::Token& t : tokens) {
-        scene::Token e;
+        ed::Token e;
         e.kind = mapKind(t.kind);
         e.text = t.text;  // Ident 的名字 / String 的内容 / Number 的原始字面量
         e.number = t.number;
@@ -488,7 +488,7 @@ bool tokenizeForEditor(const std::string& text, std::vector<scene::Token>& out, 
         out.push_back(std::move(e));
     }
 
-    diag = scene::Diag{};
+    diag = ed::Diag{};
     if (!ok) {
         diag.line = error.line;
         diag.col = error.col;
