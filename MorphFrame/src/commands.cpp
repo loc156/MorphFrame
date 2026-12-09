@@ -642,7 +642,6 @@ int execute(const Options& opt) {
         pop.fps = opt.fps;
         pop.width = std::min(opt.width, 1600);
         pop.height = std::min(opt.height, 900);
-        pop.v1 = true;  // 迁移后 .mfscene 就是 v1
         return runPlayer(pop);
     }
 

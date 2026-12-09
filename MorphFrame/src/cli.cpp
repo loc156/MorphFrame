@@ -165,7 +165,6 @@ void printHelp() {
         "  --link            按 v1 语法链接：查类型 / 属性 / 结构规则，区分不认识与未实现\n"
         "  --selftest-v1     v1 语法 + 链接 + §5.1 审计的自检（退出码非 0 就是挂了）\n"
   "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
-        "  --v1              兼容开关：.mfscene 现在**默认**就是 v1 前端，这个参数不再需要\n"
         "  --check-frames <n> 沿时间轴均匀求值 n 帧，只报运行期错误（除零 / NaN）\n"
         "  --play            开预览窗口看这个场景（空格播放 / ←→ 逐帧 / T 主题 / R 重读）\n"
         "  --edit            开编辑器（文本编辑器 + 可开关的数据视图 + 控制台）\n"
@@ -273,8 +272,6 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         opt.checkFixtures = true;
     } else if (a == "--selftest-v1") {
             opt.selftestV1 = true;
-        } else if (a == "--v1") {
-            opt.v1 = true;
         } else if (a == "--check-frames") {
             if (!needValue(i, args, "--check-frames", error)) return false;
             opt.checkFrames = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));

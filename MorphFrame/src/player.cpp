@@ -4,12 +4,15 @@
 //
 // 每帧的路径和导出完全一样：
 //
-//   evaluateScene(场景, frame) → DrawList ──┐
+//   v1::evaluateFrame(场景, t) → DrawList ──┐
 //   控制条自己也是一张 DrawList ────────────┼→ Renderer::drawWindow()
 //                                           └→ 同一个 paint()
 //
 // 所以窗口里看到的和 `-o x.png` 导出的那一帧是同一套绘制指令，不会「预览一个样、
 // 导出另一个样」。
+//
+// 前端只有一条：`.mfscene` 走 v1（解析 → 链接 → 准备 → 求值）。第 3 段删掉 v0.2 之后，
+// 这个文件里已经没有任何「老路」分支 —— 以前那个 `useV1` 开关跟着一起删了。
 //
 // 播放头是**播放器的状态**，场景本身仍然只是「帧号 → 图」：
 //   · 播放 = 按真实时间推进帧号（这里用 GetTickCount64，只影响「下一帧是几」）
@@ -35,8 +38,6 @@
 #include "render/dc_canvas.hpp"
 #include "render/draw_list.hpp"
 #include "render/renderer_d2d.hpp"
-#include "scene/scene_eval.hpp"
-#include "scene/scene_parser.hpp"
 #include "scene/v1/v1_dump.hpp"
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
@@ -54,12 +55,10 @@ constexpr UINT kTimerMs = 8;
 
 struct Player {
     Renderer renderer;
-    scene::SceneDecl scene;
 
-    // ---- v1（--v1）----
+    // 场景：v1 语法树 + 折好的帧表（§6 的键在加载时折成常量）。
     // 注意：`v1Prepared.scene` 指向 `v1Scene` 的地址，所以**必须**是成员、不能是局部变量搬进来，
     // 否则指针悬空。
-    bool useV1 = false;
     v1::Scene v1Scene;
     v1::PreparedScene v1Prepared;
     // blur 场景要走设备上下文出图再贴到窗口上（账单第 ③ 条）。设备与目标按尺寸复用。
@@ -139,46 +138,29 @@ void refreshTitle(Player& p) {
 bool loadScene(Player& p) {
     std::string error;
 
-    if (p.useV1) {
-        // v1 前端：解析 → 链接 → 准备（折帧表）。任一失败都把中文诊断塞进 loadError，
-        // 画面里显示它、按 R 重试 —— 和 v0.2 那条路的规矩一样。
-        if (!v1::loadSceneSource(p.path, p.v1Source, error)) {
-            p.loadError = error;
-            return false;
-        }
-        // 先解析/链接到**临时**对象，成功才搬进来：读失败时画面要保持上一版能跑的
-        // （和 v0.2 那条路的"失败不清空当前场景"一致）。
-        v1::Scene parsed;
-        v1::ParseError perr;
-        if (!v1::parseScene(p.v1Source, parsed, perr)) {
-            p.loadError =
-                v1::formatDiagnostic(p.path, p.v1Source, perr.line, perr.col, perr.message);
-            return false;
-        }
-        v1::LinkResult link;
-        if (!v1::linkScene(parsed, link)) {
-            p.loadError = v1::formatLinkReport(link, p.path, &p.v1Source);
-            return false;
-        }
-        // 搬进来之后 prepared 才指向它的新家（PreparedScene 里的指针必须是成员的地址）
-        p.v1Scene = std::move(parsed);
-        v1::EvalReport rep;
-        v1::prepareScene(p.v1Scene, p.v1Prepared, rep);
-        p.totalFrames = static_cast<long long>(std::llround(p.v1Prepared.duration * p.fps));
-        if (p.totalFrames < 1) p.totalFrames = 1;
-        if (p.frame >= p.totalFrames) p.frame = p.totalFrames - 1;
-        p.loadError.clear();
-        p.evalError.clear();
-        return true;
-    }
-
-    scene::SceneDecl fresh;
-    if (!scene::loadSceneFile(p.path, fresh, error)) {
+    // 解析 → 链接 → 准备（折帧表）。任一失败都把中文诊断塞进 loadError，
+    // 画面里显示它、按 R 重试。
+    if (!v1::loadSceneSource(p.path, p.v1Source, error)) {
         p.loadError = error;
         return false;
     }
-    p.scene = std::move(fresh);
-    p.totalFrames = static_cast<long long>(std::llround(p.scene.duration * p.fps));
+    // 先解析/链接到**临时**对象，成功才搬进来：读失败时画面要保持上一版能跑的。
+    v1::Scene parsed;
+    v1::ParseError perr;
+    if (!v1::parseScene(p.v1Source, parsed, perr)) {
+        p.loadError = v1::formatDiagnostic(p.path, p.v1Source, perr.line, perr.col, perr.message);
+        return false;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(parsed, link)) {
+        p.loadError = v1::formatLinkReport(link, p.path, &p.v1Source);
+        return false;
+    }
+    // 搬进来之后 prepared 才指向它的新家（PreparedScene 里的指针必须是成员的地址）
+    p.v1Scene = std::move(parsed);
+    v1::EvalReport rep;
+    v1::prepareScene(p.v1Scene, p.v1Prepared, rep);
+    p.totalFrames = static_cast<long long>(std::llround(p.v1Prepared.duration * p.fps));
     if (p.totalFrames < 1) p.totalFrames = 1;
     if (p.frame >= p.totalFrames) p.frame = p.totalFrames - 1;
     p.loadError.clear();
@@ -187,30 +169,18 @@ bool loadScene(Player& p) {
 }
 
 bool evaluateFrame(Player& p, DrawList& out, int widthPx, int heightPx) {
-    if (p.useV1) {
-        PlayerV1Metrics metrics(p.renderer);
-        v1::EvalReport rep;
-        const double t = static_cast<double>(p.frame) / p.fps;
-        const bool ok = v1::evaluateFrame(p.v1Prepared, v1HostOf(themeOf(p)), &metrics, t, p.frame,
-                                          p.fps, out, rep);
-        if (!ok) {
-            // 致命错误：只显示第一条（不然画面里写不下）
-            p.evalError = rep.issues.empty() ? std::string("v1 求值失败") : rep.issues.front().message;
-            return false;
-        }
-        p.evalError.clear();
-        return true;
-    }
-
-    scene::EvalParams params;
-    params.frame = p.frame;
-    params.fps = p.fps;
-    params.renderW = widthPx;
-    params.renderH = heightPx;
-    params.theme = &themeOf(p);
-    std::string error;
-    if (!scene::evaluateScene(p.scene, params, out, error)) {
-        p.evalError = error;
+    // v1 的画布在场景里（§4 的 global.canvas），求值不看窗口尺寸 —— 画面由 draw_list 的
+    // 相机按 canvas 铺满。这两个参数留着是为了和编辑器 / 导出的求值函数同一个形状。
+    (void)widthPx;
+    (void)heightPx;
+    PlayerV1Metrics metrics(p.renderer);
+    v1::EvalReport rep;
+    const double t = static_cast<double>(p.frame) / p.fps;
+    const bool ok = v1::evaluateFrame(p.v1Prepared, v1HostOf(themeOf(p)), &metrics, t, p.frame,
+                                      p.fps, out, rep);
+    if (!ok) {
+        // 致命错误：只显示第一条（不然画面里写不下）
+        p.evalError = rep.issues.empty() ? std::string("v1 求值失败") : rep.issues.front().message;
         return false;
     }
     p.evalError.clear();
@@ -264,7 +234,7 @@ void buildHud(const Player& p, DrawList& hud, int w, int sceneH) {
              th.fontBody);
 
     // 含 blur 的场景在预览里走设备上下文（见 WM_PAINT），所以不再需要"预览不生效"的提示。
-    if (p.useV1 && p.v1Prepared.usesBlur) {
+    if (p.v1Prepared.usesBlur) {
         const float pillW = 210.0f;
         const float pillX = barW - pillW - kMargin;
         hud.roundRect({pillX, top - 44.0f, pillW, 32.0f}, 8.0f, th.surface.fade(0.94f));
@@ -365,7 +335,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
             std::string error;
             bool painted = false;
-            if (p->useV1 && p->v1Prepared.usesBlur) {
+            if (p->v1Prepared.usesBlur) {
                 // 预览里的 blur：设备上下文离屏渲染 → 整张贴到窗口上。
                 // 代价是每帧一次 CPU 往返（D1 实测 2–8ms），换来预览和出图一模一样。
                 PixelBuffer frame;
@@ -513,7 +483,6 @@ int runPlayer(const PlayerOptions& opt) {
 
     Player p;
     p.path = opt.sceneFile;
-    p.useV1 = opt.v1;
     p.fps = opt.fps > 0.0 ? opt.fps : 60.0;
     for (const Theme& t : allThemes()) p.themes.push_back(&t);
     p.themeIndex = 0;

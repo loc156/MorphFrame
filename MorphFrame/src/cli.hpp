@@ -53,8 +53,8 @@ struct Options {
     std::string sceneFile;   // --scene-file <路径>
     bool checkOnly = false;  // --check：只解析 + 求值第 0 帧，不渲染
 
-    // --ast：按 **v1** 语法解析场景文件，打印节点树。不链接、不求值、不渲染。
-    // 和 --check（v0.2 方言 + 求值）是两套前端，故意不合并：v1 定稿前要能对照着看。
+    // --ast：按 v1 语法解析场景文件，打印节点树。不链接、不求值、不渲染。
+    // `--link` / `--check` 是同一棵树的下一层，三个开关各管一层（解析 / 链接 / 求值）。
     bool ast = false;
 
     // --link：v1 的链接层。查类型词 / 属性名 / 结构规则，区分"不认识"与"认识但未实现"（§11）。
@@ -65,10 +65,6 @@ struct Options {
 
     // --check-fixtures：跑 scenes\errors 下的夹具（每个文件头部写 `# expect: 文案片段`）。
     bool checkFixtures = false;
-
-    // --v1：让场景文件走 **v1** 前端（解析 → 链接 → 求值 → DrawList → 出图）。
-    // 不加这个开关时，--scene-file 走的还是 v0.2 那条老路，两边互不干扰。
-    bool v1 = false;
 
     // --check-frames <n>：沿时间轴均匀求值 n 帧（只报错，不渲染）。
     // 补 --check 只看第 0 帧的洞：运行期错误（除零 / NaN）常常只在中间某帧才出现。
