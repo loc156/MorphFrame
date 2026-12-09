@@ -53,7 +53,8 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 // （映射表见 .cpp）。编辑器**没有第二套词法**：着色 / 「文件里出现过的标识符」都走这里。
 // 失败时 diag 里是第一个词法错误，但已经切出来的 token 仍然留下 ——
 // 敲到一半的引号不该让整篇代码当场掉色。
-bool tokenizeForEditor(const std::string& text, std::vector<ed::Token>& out, ed::Diag& diag);
+bool tokenizeForEditor(const std::string& text, std::vector<ed::Token>& out, ed::Diag& diag,
+                       bool allowDollar);
 
 }  // namespace ed
 }  // namespace mf

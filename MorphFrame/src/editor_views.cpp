@@ -2145,6 +2145,7 @@ ValueTarget hitTestValue(const Editor& e, const Layout& L, int x, int y) {
         t.line = v.line;
         t.col = v.col;
         t.endCol = v.endCol;
+        t.generated = p.generated;
         t.label = node->name + "." + p.key;
         t.nodeType = node->type;
         t.prop = p.key;

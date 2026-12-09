@@ -157,6 +157,7 @@ struct PropDecl {
     Track track;
     int line = 0;
     int col = 0;
+    bool generated = false;  // x：来自 repeat / template / inherit，数据面板不给改
 };
 
 struct NodeDecl {
@@ -164,6 +165,7 @@ struct NodeDecl {
     std::string name;  // v1 的节点名（匿名 `global` 的默认名也是 `global`）
     int line = 0;
     int col = 0;
+    bool generated = false;  // x：repeat / template / inherit 展开出来的
     std::vector<PropDecl> props;
     std::vector<NodeDecl> children;
     int order = 0;  // 展平后的声明顺序（稳定排序的最后一个键）

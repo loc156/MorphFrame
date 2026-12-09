@@ -903,12 +903,12 @@ int execute(const Options& opt) {
     // x 第一版接「读 → 脱糖 → link / 求值 / 出图 / 播放」；编辑器 / 源码手术先不接。
     const bool xScene = !opt.sceneFile.empty() && endsWithNoCase(opt.sceneFile, ".xmfscene");
     if (xScene) {
-        if (opt.edit || !opt.editorShot.empty() || opt.editorSelfTest) {
-            std::printf("错误：x 层第一版不支持编辑器；先 --desugar 出来再编 m\n");
+        if (opt.editorSelfTest) {
+            std::printf("错误：x 编辑器第一版只支持 --edit / --editor-shot；自检仍只跑 m\n");
             return 1;
         }
-        if (!opt.setKey.empty() || !opt.setValueTarget.empty()) {
-            std::printf("错误：x 层第一版不支持 --set-key / --set-value（源码手术只认 m）\n");
+        if (!opt.setKey.empty()) {
+            std::printf("错误：x 层第一版不支持 --set-key（关键帧搬移只认 m）\n");
             return 1;
         }
     }

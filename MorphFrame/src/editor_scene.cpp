@@ -36,6 +36,9 @@
 #include "scene/v1/v1_lexer.hpp"
 #include "scene/v1/v1_link.hpp"
 #include "scene/v1/v1_parser.hpp"
+#include "scene/x/x_desugar.hpp"
+#include "scene/x/x_parser.hpp"
+#include "text_util.hpp"
 #include "scene/v1/v1_surgery.hpp"
 #include "scene/v1/v1_table.hpp"
 #include "scene/v1/v1_types.hpp"
@@ -305,6 +308,7 @@ void convertNode(const v1::Node& n, const std::string& source, ed::NodeDecl& out
     out.name = std::string(v1::nodeRefName(n));
     out.line = n.line;
     out.col = n.col;
+    out.generated = !n.origin.empty();
     out.order = order++;
 
     out.props.reserve(n.attrs.size());
@@ -313,6 +317,7 @@ void convertNode(const v1::Node& n, const std::string& source, ed::NodeDecl& out
         p.key = a.pathText();  // 完整路径（paint.color）：和 --set-value 的写法一致
         p.line = a.line;
         p.col = a.col;
+        p.generated = !a.origin.empty();
         convertValueSource(a, source, p.track);
         if (!p.track.keys.empty()) {
             const double last = p.track.keys.back().time;
@@ -399,17 +404,42 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
     col = 0;
 
     v1::Scene scene;
-    v1::ParseError parseError;
-    if (!v1::parseScene(text, scene, parseError)) {
-        error = v1::formatDiagnostic(path, text, parseError.line, parseError.col,
-                                     parseError.message);
-        line = parseError.line;
-        col = parseError.col;
-        return false;
+    v1::LinkResult link;
+    if (endsWithNoCase(path, ".xmfscene")) {
+        x::Scene xscene;
+        v1::ParseError parseError;
+        if (!x::parseX(text, xscene, parseError)) {
+            error = v1::formatDiagnostic(path, text, parseError.line, parseError.col,
+                                         parseError.message);
+            line = parseError.line;
+            col = parseError.col;
+            return false;
+        }
+        x::Result desugared;
+        if (!x::desugar(xscene, desugared)) {
+            if (desugared.diags.empty()) {
+                error = "x 脱糖失败";
+            } else {
+                const x::Diag& d = desugared.diags.front();
+                error = v1::formatDiagnostic(path, text, d.line, d.col, d.message);
+                line = d.line;
+                col = d.col;
+            }
+            return false;
+        }
+        scene = std::move(desugared.scene);
+    } else {
+        v1::ParseError parseError;
+        if (!v1::parseScene(text, scene, parseError)) {
+            error = v1::formatDiagnostic(path, text, parseError.line, parseError.col,
+                                         parseError.message);
+            line = parseError.line;
+            col = parseError.col;
+            return false;
+        }
     }
 
     // 链接（§3：解析不依赖属性表，属性 / 类型 / 结构规则都在这一层）
-    v1::LinkResult link;
     if (!v1::linkScene(scene, link)) {
         error = v1::formatLinkReport(link, path, &text);
         for (const v1::Diagnostic& d : link.diags) {
@@ -477,10 +507,11 @@ ed::TokKind mapKind(v1::Tok k) {
 
 }  // namespace
 
-bool tokenizeForEditor(const std::string& text, std::vector<ed::Token>& out, ed::Diag& diag) {
+bool tokenizeForEditor(const std::string& text, std::vector<ed::Token>& out, ed::Diag& diag,
+                       bool allowDollar) {
     std::vector<v1::Token> tokens;
     v1::LexError error;
-    const bool ok = v1::tokenize(text, tokens, error);
+    const bool ok = v1::tokenize(text, tokens, error, allowDollar);
 
     out.clear();
     out.reserve(tokens.size());

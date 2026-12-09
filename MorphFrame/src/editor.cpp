@@ -22,6 +22,7 @@
 #include "editor_scene.hpp"
 #include "scene/v1/v1_names.hpp"
 #include "scene/v1/v1_surgery.hpp"
+#include "scene/x/x_surgery.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -1519,7 +1520,7 @@ void ensureTokens(Editor& e) {
     ed::Diag diag;
     // 词法只有 v1 这一套（editor_scene.cpp 里把 v1 的 tok 映射成编辑器的 TokKind）；
     // 失败也保留已经切出来的 token —— 敲到一半的字符串不该让整篇代码掉色。
-    (void)tokenizeForEditor(e.src.text, e.tokens, diag);
+    (void)tokenizeForEditor(e.src.text, e.tokens, diag, e.isX);
     e.tokensDirty = false;
 }
 
@@ -1609,6 +1610,7 @@ bool findValueTarget(const Editor& e, const std::string& nodeDotProp, ValueTarge
             t.line = v.line;
             t.col = v.col;
             t.endCol = v.endCol;
+            t.generated = p.generated;
             t.label = nodeName + "." + propName;
             t.nodeType = ref.node->type;
             t.prop = propName;
@@ -1630,6 +1632,7 @@ void beginValueEdit(Editor& e, const ValueTarget& t, int clickY) {
     e.ve.line = t.line;
     e.ve.col = t.col;
     e.ve.endCol = t.endCol;
+    e.ve.generated = t.generated;
     e.ve.text = t.text;
     e.ve.label = t.label;
     if (t.isColor) {
@@ -1651,6 +1654,10 @@ void beginValueEdit(Editor& e, const ValueTarget& t, int clickY) {
 
 bool commitValue(Editor& e) {
     if (!e.ve.active) return false;
+    if (e.ve.generated) {
+        e.ve.error = "这是 x 的 repeat / template / inherit 生成的节点；数据面板第一版只读，请改源码";
+        return false;
+    }
     SourceText tmp = e.src;
     std::string before;
     std::string error;
@@ -3317,10 +3324,13 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     std::size_t prop = 0;
                     std::size_t key = 0;
                     if (hitTestKey(*e, L, x, y, prop, key)) {
-                        const ed::Keyframe& k =
-                            e->flat[static_cast<std::size_t>(e->selected)].node->props[prop]
-                                .track.keys[key];
-                        if (!k.timeLiteral) {
+                        const ed::NodeDecl* node =
+                            e->flat[static_cast<std::size_t>(e->selected)].node;
+                        const ed::Keyframe& k = node->props[prop].track.keys[key];
+                        if (node->props[prop].generated) {
+                            e->drag.hint =
+                                "这是 x 的 repeat / template / inherit 生成的属性，数据面板只读";
+                        } else if (!k.timeLiteral) {
                             e->drag.hint =
                                 "这个关键帧的时间是表达式（`@t1` 之类），拖动会冲掉推导 —— "
                                 "先改成数字再拖";
@@ -4644,6 +4654,7 @@ bool selfTest(const EditorOptions& opt, std::string& error) {
 
 void initEditor(Editor& e, const EditorOptions& opt, bool headless) {
     e.path = opt.sceneFile;
+    e.isX = endsWithNoCase(e.path, ".xmfscene");
     e.fps = opt.fps > 0.0 ? opt.fps : 60.0;
     for (const Theme& t : allThemes()) e.themes.push_back(&t);
     e.themeIndex = 0;
@@ -4887,6 +4898,7 @@ bool moveKeyframeInFile(const std::string& path, const std::string& nodeAndProp,
 
 bool setValueInFile(const std::string& path, const std::string& target, const std::string& text,
                     std::string& error) {
+    if (endsWithNoCase(path, ".xmfscene")) return x::setValueInFile(path, target, text, error);
     return v1::setValueInFile(path, target, text, error);
 }
 

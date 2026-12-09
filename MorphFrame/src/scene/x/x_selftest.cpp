@@ -15,6 +15,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,6 +28,7 @@
 #include "scene/x/x_desugar.hpp"
 #include "scene/x/x_parser.hpp"
 #include "scene/x/x_print.hpp"
+#include "scene/x/x_surgery.hpp"
 
 namespace mf {
 namespace {
@@ -369,6 +372,70 @@ void expectAcceptanceDrawList() {
         }
     }
     pass("验收 drawlist（4 帧）");
+}
+
+void expectSetValueSurgery() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories("out", ec);
+    const std::string file = (fs::path("out") / "x-selftest-surgery.xmfscene").string();
+
+    const auto write = [&](const std::string& text) {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        return static_cast<bool>(out);
+    };
+    const auto read = [&]() {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+
+    const std::string staticSource =
+        "global { .canvas = (100, 100) .duration = 1 }\n"
+        "rect card {\n"
+        "  .place.at = (0, 0)\n"
+        "  .place.size = (10, 10)\n"
+        "  .paint.color = fg\n"
+        "}\n";
+    if (!write(staticSource)) {
+        fail("x set-value 手写节点", "写临时文件失败");
+        return;
+    }
+    std::string error;
+    if (!x::setValueInFile(file, "global.duration", "3", error)) {
+        fail("x set-value 手写节点", "改值失败：" + error);
+        fs::remove(file, ec);
+        return;
+    }
+    const std::string after = read();
+    if (after.find(".duration = 3") == std::string::npos) {
+        fail("x set-value 手写节点", "文件里没看到新值");
+    } else {
+        pass("x set-value 手写节点");
+    }
+
+    const std::string repeatSource =
+        "repeat 2 as i {\n"
+        "  rect r$i {\n"
+        "    .place.at = (i * 10, 0)\n"
+        "    .place.size = (10, 10)\n"
+        "    .paint.color = fg\n"
+        "  }\n"
+        "}\n";
+    if (!write(repeatSource)) {
+        fail("x set-value 生成节点拒绝", "写临时文件失败");
+        fs::remove(file, ec);
+        return;
+    }
+    error.clear();
+    const bool rejected = !x::setValueInFile(file, "r0.paint.color", "accent", error);
+    const bool unchanged = read() == repeatSource;
+    if (rejected && unchanged) {
+        pass("x set-value 生成节点拒绝");
+    } else {
+        fail("x set-value 生成节点拒绝", rejected ? "文件被改了" : "没有拒绝生成节点");
+    }
+    fs::remove(file, ec);
 }
 
 void expectFmtIdempotent() {    std::string source;
@@ -802,6 +869,7 @@ int runSelfTestX() {
                 "}\n",
                 "不能新增子节点");
     expectInheritOverride();
+    expectSetValueSurgery();
 
     expectFmtIdempotent();
     expectMRejectsDollar();

@@ -17,9 +17,10 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > v1 的夹具现在 **46 个**（解析 / 链接 / 求值三层，全在 `scenes\errors\`）。
 > **x 层第一版（2026-12）**：`.xmfscene` 支持 `let` / 表达式 `fn` / `repeat`（计数 / 值列表 /
 > 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值 + 子节点按名覆盖），见
-> `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 55 项 +
+> `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 57 项 +
 > `--check-fixtures-x` 18 条。
-> 播放器已接 x；模板继承模板 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
+> 播放器已接 x；编辑器 / `--set-value` 也接了第一版（x 源文本可编辑、预览走脱糖，
+> 生成节点的数据面板只读）；模板继承模板 / 节点宏 / 节点引用还没有。
 
 ---
 
@@ -149,14 +150,17 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe design\x-layer\fourier-square.xmfscene --desugar | Out-File -Encoding utf8 out\fourier.mfscene
 & $exe design\x-layer\fourier-square.xmfscene --check
 & $exe design\x-layer\fourier-square.xmfscene --play
+& $exe design\x-layer\template-card.xmfscene --edit
 & $exe design\x-layer\template-card.xmfscene --still 0.5 --theme paper -o out\card.png
 & $exe design\m-case\fourier-square.mfscene --fmt | Out-File -Encoding utf8 out\fourier-fmt.mfscene
-& $exe --selftest-x                                   # x 前端自检（55 项）
+& $exe --selftest-x                                   # x 前端自检（57 项）
 & $exe --check-fixtures-x                             # x 落盘夹具（18 条）
 ```
 
-`--edit` / `--set-key` / `--set-value` 第一版不接 x：先 `--desugar` 出来再走 m。
-播放器会自己脱糖 `.xmfscene`，按 `R` 重读的也是 x 源。
+`--edit` / `--set-value` 已接 x 第一版：编辑器打开的是 x 源文本，预览用脱糖后的场景；
+数据面板里 repeat / template / inherit 生成的节点和属性只读，手写节点仍可双击改值。
+`--set-value` 只改手写节点的属性；生成节点会明确拒绝。
+`--set-key` / 编辑器自检第一版仍只跑 m。
 语法与决定见 `design\x-layer-v1.md`。
 
 ### 2. 双击进交互模式

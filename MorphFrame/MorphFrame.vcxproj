@@ -125,6 +125,7 @@
     <ClCompile Include="src\scene\x\x_desugar.cpp" />
     <ClCompile Include="src\scene\x\x_print.cpp" />
     <ClCompile Include="src\scene\x\x_selftest.cpp" />
+    <ClCompile Include="src\scene\x\x_surgery.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\cli.hpp" />
@@ -155,6 +156,7 @@
     <ClInclude Include="src\scene\x\x_desugar.hpp" />
     <ClInclude Include="src\scene\x\x_print.hpp" />
     <ClInclude Include="src\scene\x\x_selftest.hpp" />
+    <ClInclude Include="src\scene\x\x_surgery.hpp" />
     <ClInclude Include="src\testcard.hpp" />
     <ClInclude Include="src\text_util.hpp" />
     <ClInclude Include="src\theme.hpp" />

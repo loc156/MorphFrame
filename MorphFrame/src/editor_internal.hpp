@@ -257,6 +257,7 @@ struct ValueEdit {
     int line = 0;
     int col = 0;
     int endCol = 0;
+    bool generated = false;          // x：生成节点属性，提交时拒绝
     std::string text;                // 正在输入的内容（UTF-8）
     std::string error;               // 上一次提交失败的原因（显示在框下面）
     std::string label;               // 「title.color」这种，让人知道在改什么
@@ -334,6 +335,7 @@ struct Editor {
     v1::Scene v1Scene;
     v1::PreparedScene v1Prepared;
     std::string path;
+    bool isX = false;  // 打开的是 .xmfscene：文本照常编辑，数据面板里生成节点只读
     std::vector<NodeRef> flat;  // 前序遍历（只读视图）
     int selected = -1;
     int treeScroll = 0;
@@ -574,6 +576,7 @@ struct ValueTarget {
     int line = 0;
     int col = 0;
     int endCol = 0;
+    bool generated = false;  // x：来自 repeat / template / inherit
     std::string label;
     std::string text;
     std::string nodeType;  // 查候选名字用

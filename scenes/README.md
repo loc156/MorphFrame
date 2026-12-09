@@ -22,7 +22,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe scenes\slice-shapes.mfscene --frames 6 --png-seq out\v1\seq\     # PNG 序列
 & $exe --check-fixtures                                        # 跑 errors\ 下的夹具（46 条诊断回归）
 & $exe --check-fixtures-x                                      # 跑 errors-x\ 下的 x 夹具（18 条，解析/脱糖/链接/求值）
-& $exe --selftest-x                                            # x 前端自检（55 项 + 验收 drawlist）
+& $exe --selftest-x                                            # x 前端自检（57 项 + 验收 drawlist）
 & $exe scenes\slice-path.mfscene --check-frames 60             # 沿时间轴扫 60 帧，只报运行期错误
 & $exe scenes\slice-path.mfscene --filmstrip 6 -o out\v1\strip.png       # 联系表（一屏看完）
 # 预览窗也是 v1；含 blur 的场景在窗里同样走设备上下文后端
