@@ -288,8 +288,7 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
 - 嵌套 `repeat`；`let` / `fn` 写在节点块里（顶层 + repeat 体局部 let 之外）；
 - 运行时变量、跨帧状态、语句级 `if`、别名（`&&` / `||`）、`include` / 多文件；
 - 把 `math` / `particles` / `glow` / `grid` / `curve` 复活成 x 糖（它们是核心或死词）；
-- x 生成节点的数据面板编辑（`repeat` / `template` / `inherit` 的源映射）、
-  x 编辑器自检、`--set-key` 对 x。
+- 实例级 override 自动写入（改一个实例而不动模板）、生成属性拖关键帧。
 
 ## 13. 实现顺序与账
 
