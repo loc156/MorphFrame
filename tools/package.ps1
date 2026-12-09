@@ -1,0 +1,126 @@
+# ===========================================================================
+# package.ps1 - build/test/package MorphFrame for Windows x64.
+# ===========================================================================
+# Usage (from anywhere):
+#   powershell -ExecutionPolicy Bypass -File tools\package.ps1
+#   powershell -ExecutionPolicy Bypass -File tools\package.ps1 -NoBuild -SkipTests
+# ===========================================================================
+[CmdletBinding()]
+param(
+    [string]$Version = "",
+    [ValidateSet("Release", "Debug")]
+    [string]$Config = "Release",
+    [string]$OutDir = "release",
+    [switch]$NoBuild,
+    [switch]$SkipTests
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = (Get-Content -Raw VERSION).Trim()
+}
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    throw "VERSION is empty"
+}
+
+$exe = Join-Path $root "MorphFrame\out\x64\$Config\MorphFrame.exe"
+$solution = Join-Path $root "MorphFrame\MorphFrame.slnx"
+
+if (-not $NoBuild) {
+    Write-Host "== Build $Config =="
+    $vcvars = "D:\VS\produce\VC\Auxiliary\Build\vcvars64.bat"
+    $msbuild = Get-Command msbuild -ErrorAction SilentlyContinue
+    if (-not $msbuild -and (Test-Path $vcvars)) {
+        $line = "call `"$vcvars`" >nul && msbuild `"$solution`" /p:Configuration=$Config /p:Platform=x64 /m /v:minimal"
+        & cmd.exe /d /c $line
+        if ($LASTEXITCODE -ne 0) { throw "msbuild failed ($LASTEXITCODE)" }
+    } elseif ($msbuild) {
+        & $msbuild.Source $solution "/p:Configuration=$Config" "/p:Platform=x64" /m /v:minimal
+        if ($LASTEXITCODE -ne 0) { throw "msbuild failed ($LASTEXITCODE)" }
+    } else {
+        throw "msbuild not found. Run from a VS developer prompt, or pass -NoBuild after building manually."
+    }
+}
+
+if (-not (Test-Path $exe)) { throw "missing $exe" }
+
+$reported = (& $exe --version | Select-Object -First 1).Trim()
+if ($reported -notmatch [regex]::Escape($Version)) {
+    throw "version mismatch: VERSION=$Version, exe says '$reported'"
+}
+Write-Host "== $reported =="
+
+function Invoke-Check([string]$name, [string[]]$arguments) {
+    Write-Host "-- $name"
+    & $exe @arguments | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "$name failed ($LASTEXITCODE)" }
+}
+
+if (-not $SkipTests) {
+    Write-Host "== Release checks =="
+    Invoke-Check "selftest-v1" @("--selftest-v1")
+    Invoke-Check "check-fixtures" @("--check-fixtures")
+    Invoke-Check "check-fixtures-x" @("--check-fixtures-x")
+    Invoke-Check "selftest-x" @("--selftest-x")
+    Invoke-Check "editor-selftest-m" @("scenes\hello.mfscene", "--editor-selftest")
+    Invoke-Check "editor-selftest-x" @("design\x-layer\template-card.xmfscene", "--editor-selftest")
+    Invoke-Check "slice-math-check" @("scenes\slice-math.mfscene", "--check")
+}
+
+Write-Host "== Stage package =="
+$stageRoot = Join-Path $OutDir "MorphFrame-$Version-win64"
+if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
+New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+
+foreach ($f in @("MorphFrame.exe", "README.md", "RELEASE-1.0.md", "QUICKSTART.md", "VERSION")) {
+    $src = if ($f -eq "MorphFrame.exe") { $exe } else { Join-Path $root $f }
+    if (-not (Test-Path $src)) { throw "missing package input: $f" }
+    Copy-Item $src (Join-Path $stageRoot $f)
+}
+
+$scenesOut = Join-Path $stageRoot "scenes"
+New-Item -ItemType Directory -Force -Path $scenesOut | Out-Null
+Get-ChildItem (Join-Path $root "scenes") -File -Filter *.mfscene |
+    Copy-Item -Destination $scenesOut
+foreach ($d in @("errors", "errors-x")) {
+    Copy-Item (Join-Path $root "scenes\$d") (Join-Path $scenesOut $d) -Recurse
+}
+
+$examplesOut = Join-Path $stageRoot "examples"
+New-Item -ItemType Directory -Force -Path $examplesOut | Out-Null
+Get-ChildItem (Join-Path $root "design\x-layer") -File -Filter *.xmfscene |
+    Copy-Item -Destination $examplesOut
+Copy-Item (Join-Path $root "design\m-case\fourier-square.mfscene") $examplesOut
+
+$docsOut = Join-Path $stageRoot "docs"
+New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
+foreach ($d in @("mfscene-v1.md", "x-layer-v1.md", "math-v1.md")) {
+    Copy-Item (Join-Path $root "design\$d") $docsOut
+}
+
+# Guard: no historical v0.2 `.xmfscene` may sneak into the package. Only the
+# x fixtures and x examples are allowed.
+$badX = Get-ChildItem $stageRoot -Recurse -File -Filter *.xmfscene |
+    Where-Object { $_.FullName -notmatch "\\errors-x\\" -and $_.FullName -notmatch "\\examples\\" }
+if ($badX) {
+    throw ("historical .xmfscene leaked into package: " + (($badX | ForEach-Object FullName) -join ", "))
+}
+
+$zip = Join-Path $OutDir "MorphFrame-$Version-win64.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path $stageRoot -DestinationPath $zip -CompressionLevel Optimal
+
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+$size = (Get-Item $zip).Length
+$count = (Get-ChildItem $stageRoot -Recurse -File | Measure-Object).Count
+$sumFile = Join-Path $OutDir "SHA256SUMS.txt"
+("{0}  {1}" -f $hash, (Split-Path -Leaf $zip)) | Set-Content -Encoding ascii $sumFile
+Write-Host ""
+Write-Host "PASS: $zip"
+Write-Host ("  files:  {0}" -f $count)
+Write-Host ("  bytes:  {0}" -f $size)
+Write-Host ("  sha256: {0}" -f $hash)
+Write-Host ("  sums:   {0}" -f $sumFile)

@@ -102,6 +102,18 @@ msbuild MorphFrame\MorphFrame.slnx /p:Configuration=Release /p:Platform=x64
 工程里已经设好：`/std:c++20`、`/utf-8`、`/Zc:__cplusplus`、`/W4`、`/MP`、`fp:precise`、
 输出到 `out\<平台>\<配置>\`、中间文件到 `obj\`。
 
+### 发布打包
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\package.ps1
+```
+
+脚本会：构建 `Release` → 跑全量自检 / 夹具 / 编辑器自检 / math 检查 →
+打 `release\MorphFrame-1.0.0-win64.zip`（只含 v1 场景、x 样例、错误夹具和文档；
+**不含**历史 v0.2 `.xmfscene`）→ 写 `release\SHA256SUMS.txt`。
+已有构建时可加 `-NoBuild`；跳过检查可加 `-SkipTests`。
+发布说明见 `RELEASE-1.0.md`，包内快速上手见 `QUICKSTART.md`。
+
 ---
 
 ## 四种用法

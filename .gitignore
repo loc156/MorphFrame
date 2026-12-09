@@ -16,5 +16,8 @@ out/
 *.mp4
 *.png
 
+# 发布包（由 tools\package.ps1 生成）
+release/
+
 # 编辑器自检留下的临时场景
 *.selftest*.mfscene

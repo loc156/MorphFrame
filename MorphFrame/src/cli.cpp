@@ -106,7 +106,7 @@ int dispatchLine(const std::vector<std::string>& tokens) {
 }  // namespace
 
 void printVersion() {
-    std::printf("MorphFrame 0.1.0\n");
+    std::printf("MorphFrame 1.0.0\n");
     std::printf("  编译器   MSVC %d，__cplusplus = %ld\n", _MSC_VER, static_cast<long>(__cplusplus));
 #ifdef _DEBUG
     std::printf("  配置     Debug\n");
