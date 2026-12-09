@@ -167,6 +167,51 @@ void collectNodeNames(const v1::Node& n, std::set<std::string>& out) {
     }
 }
 
+const v1::Node* findNodeByName(const v1::Node& n, const std::string& name) {
+    if (n.name == name) return &n;
+    for (const v1::NodePtr& c : n.children) {
+        if (!c) continue;
+        if (const v1::Node* hit = findNodeByName(*c, name)) return hit;
+    }
+    return nullptr;
+}
+
+void expectChildText(const char* label, const std::string& src, const std::string& nodeName,
+                     const std::string& text) {
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail(label, "解析/脱糖失败：" + error);
+        return;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(r.scene, link)) {
+        fail(label, "链接失败");
+        return;
+    }
+    const v1::Node* node = nullptr;
+    for (const v1::NodePtr& n : r.scene.nodes) {
+        if (n) node = findNodeByName(*n, nodeName);
+        if (node != nullptr) break;
+    }
+    if (node == nullptr) {
+        fail(label, "找不到节点 " + nodeName);
+        return;
+    }
+    const v1::Attr* attr = node->findAttr("text");
+    if (attr == nullptr || !attr->value.expr ||
+        attr->value.expr->kind != v1::ExprKind::String) {
+        fail(label, nodeName + " 没有字符串 .text");
+        return;
+    }
+    if (attr->value.expr->text != text) {
+        fail(label, nodeName + ".text = " + attr->value.expr->text + "，期望 " + text);
+        return;
+    }
+    pass(label);
+}
+
 void expectStructural(const char* name, const std::string& src, int expectNodes,
                       const std::vector<std::string>& expectNames) {
     v1::ParseError perr;
@@ -591,6 +636,82 @@ int runSelfTestX() {
                 "  text back_title { .place.at = (0, 0) .text = \"y\" .paint.color = fg }\n"
                 "}\n",
                 "重复");
+    expectChildText("模板子节点覆盖",
+                    "template card rect (w = 100, h = 60) {\n"
+                    "  .place.size = (w, h)\n"
+                    "  .paint.color = fg\n"
+                    "  text title { .place.at = (0, 0) .type.fontSize = 12 "
+                    ".text = \"old\" .paint.color = fg }\n"
+                    "}\n"
+                    "inherit card back {\n"
+                    "  .place.at = (0, 0)\n"
+                    "  text title { .text = \"new\" }\n"
+                    "}\n",
+                    "back_title", "new");
+    expectChildText("模板子节点嵌套覆盖",
+                    "template card rect (w = 100, h = 60) {\n"
+                    "  .place.size = (w, h)\n"
+                    "  .paint.color = fg\n"
+                    "  group box {\n"
+                    "    .place.at = (0, 0)\n"
+                    "    text label { .place.at = (0, 0) .text = \"old\" "
+                    ".paint.color = fg }\n"
+                    "  }\n"
+                    "}\n"
+                    "inherit card back {\n"
+                    "  .place.at = (0, 0)\n"
+                    "  group box { text label { .text = \"new\" } }\n"
+                    "}\n",
+                    "back_box_label", "new");
+    expectStructural("模板子节点新增",
+                     "template card rect (w = 100, h = 60) {\n"
+                     "  .place.size = (w, h)\n"
+                     "  .paint.color = fg\n"
+                     "  text title { .place.at = (0, 0) .text = \"old\" .paint.color = fg }\n"
+                     "}\n"
+                     "inherit card back {\n"
+                     "  .place.at = (0, 0)\n"
+                     "  text extra { .place.at = (0, 20) .text = \"x\" .paint.color = fg }\n"
+                     "}\n",
+                     3, {"back", "back_title", "extra"});
+    expectStructural("模板子节点覆盖 repeat",
+                     "template card rect (w = 100, h = 60) {\n"
+                     "  .place.size = (w, h)\n"
+                     "  .paint.color = fg\n"
+                     "  text title { .place.at = (0, 0) .text = \"old\" .paint.color = fg }\n"
+                     "}\n"
+                     "repeat 2 as i {\n"
+                     "  inherit card card$i {\n"
+                     "    .place.at = (i * 10, 0)\n"
+                     "    text title { .text = \"new\" }\n"
+                     "  }\n"
+                     "}\n",
+                     4, {"card0", "card0_title", "card1", "card1_title"});
+    expectError("模板子节点覆盖类型",
+                "template card rect (w = 100, h = 60) {\n"
+                "  .place.size = (w, h)\n"
+                "  .paint.color = fg\n"
+                "  text title { .place.at = (0, 0) .text = \"old\" .paint.color = fg }\n"
+                "}\n"
+                "inherit card back {\n"
+                "  .place.at = (0, 0)\n"
+                "  rect title { .place.at = (0, 0) .place.size = (1, 1) .paint.color = fg }\n"
+                "}\n",
+                "类型");
+    expectError("模板子节点覆盖新增",
+                "template card rect (w = 100, h = 60) {\n"
+                "  .place.size = (w, h)\n"
+                "  .paint.color = fg\n"
+                "  text title { .place.at = (0, 0) .text = \"old\" .paint.color = fg }\n"
+                "}\n"
+                "inherit card back {\n"
+                "  .place.at = (0, 0)\n"
+                "  text title {\n"
+                "    .text = \"new\"\n"
+                "    text extra { .place.at = (0, 0) .text = \"x\" .paint.color = fg }\n"
+                "  }\n"
+                "}\n",
+                "不能新增子节点");
     expectInheritOverride();
 
     expectFmtIdempotent();

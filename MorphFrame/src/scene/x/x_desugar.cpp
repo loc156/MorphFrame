@@ -132,6 +132,14 @@ struct RepeatCtx {
     long long index = 0;
 };
 
+// 模板体子节点的平行树：source 是 x 模板里的 Stmt（按名字覆盖时用它），
+// node 是已生成 v1 节点（名字已加实例前缀）。
+struct TemplateChildInfo {
+    const Stmt* source = nullptr;
+    v1::Node* node = nullptr;
+    std::vector<TemplateChildInfo> children;
+};
+
 // ---------------------------------------------------------------------------
 // Desugarer
 // ---------------------------------------------------------------------------
@@ -185,7 +193,11 @@ private:
                         const std::string& origin, bool topLevel,
                         std::vector<v1::NodePtr>& target);
     bool desugarTemplateChild(const Stmt& stmt, const Scope& scope, const std::string& prefix,
-                              const std::string& origin, std::vector<v1::NodePtr>& target);
+                              const std::string& origin, std::vector<v1::NodePtr>& target,
+                              TemplateChildInfo* infoOut);
+    bool mergeTemplateChildOverride(v1::Node& target, const TemplateChildInfo& info,
+                                    const Stmt& overrideStmt, const Scope& scope,
+                                    const RepeatCtx* rn, const std::string& origin);
     bool desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
                      const std::string& origin, bool topLevel,
                      std::vector<v1::NodePtr>& target);
@@ -653,7 +665,13 @@ bool Desugarer::addName(const std::string& name, int line, int col) {
 
 bool Desugarer::desugarTemplateChild(const Stmt& stmt, const Scope& scope,
                                      const std::string& prefix, const std::string& origin,
-                                     std::vector<v1::NodePtr>& target) {
+                                     std::vector<v1::NodePtr>& target,
+                                     TemplateChildInfo* infoOut) {
+    if (infoOut != nullptr) {
+        infoOut->source = &stmt;
+        infoOut->node = nullptr;
+        infoOut->children.clear();
+    }
     if (stmt.kind != Stmt::Kind::Node) {
         return fail(stmt.line, stmt.col, "模板体里只能是普通节点");
     }
@@ -677,6 +695,7 @@ bool Desugarer::desugarTemplateChild(const Stmt& stmt, const Scope& scope,
     node->line = stmt.line;
     node->col = stmt.col;
     node->origin = origin;
+    if (infoOut != nullptr) infoOut->node = node.get();
 
     for (const v1::Attr& attr : stmt.attrs) {
         v1::Attr a;
@@ -693,13 +712,72 @@ bool Desugarer::desugarTemplateChild(const Stmt& stmt, const Scope& scope,
         if (child->kind != Stmt::Kind::Node) {
             return fail(child->line, child->col, "模板体里的节点不能写 x 语句");
         }
-        if (!desugarTemplateChild(*child, scope, node->name, origin, node->children))
+        if (!desugarTemplateChild(*child, scope, node->name, origin, node->children,
+                                  infoOut != nullptr ? &infoOut->children.emplace_back() : nullptr))
             return false;
     }
 
     if (!addName(node->name, stmt.line, stmt.col)) return false;
     ++nodeCount_;
     target.push_back(std::move(node));
+    return true;
+}
+
+bool Desugarer::mergeTemplateChildOverride(v1::Node& target, const TemplateChildInfo& info,
+                                           const Stmt& overrideStmt, const Scope& scope,
+                                           const RepeatCtx* rn, const std::string& origin) {
+    (void)rn;
+    if (overrideStmt.kind != Stmt::Kind::Node) {
+        return fail(overrideStmt.line, overrideStmt.col, "覆盖模板子节点必须是节点");
+    }
+    if (overrideStmt.type != target.type) {
+        return fail(overrideStmt.line, overrideStmt.col,
+                    "覆盖模板子节点 " + overrideStmt.name + " 的类型要跟模板一样（" +
+                        target.type + "，这里是 " + overrideStmt.type + "）");
+    }
+
+    for (const v1::Attr& attr : overrideStmt.attrs) {
+        v1::Attr a;
+        a.path = attr.path;
+        a.line = attr.line;
+        a.col = attr.col;
+        a.origin = origin;
+        if (!inlineValue(attr.value, scope, 0, a.value)) return false;
+        bool replaced = false;
+        for (v1::Attr& prev : target.attrs) {
+            if (prev.path == a.path) {
+                prev = std::move(a);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) target.attrs.push_back(std::move(a));
+    }
+
+    for (const StmtPtr& child : overrideStmt.children) {
+        if (!child) continue;
+        if (child->kind != Stmt::Kind::Node) {
+            return fail(child->line, child->col,
+                        "覆盖模板子节点时只收属性和嵌套的模板子节点；不能写 repeat / inherit");
+        }
+        if (child->name.empty()) {
+            return fail(child->line, child->col, "覆盖模板子节点时，嵌套节点必须有名字");
+        }
+        bool merged = false;
+        for (const TemplateChildInfo& ci : info.children) {
+            if (ci.source != nullptr && ci.source->name == child->name) {
+                if (!mergeTemplateChildOverride(*ci.node, ci, *child, scope, rn, origin))
+                    return false;
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            return fail(child->line, child->col,
+                        "覆盖模板子节点 " + overrideStmt.name + " 时不能新增子节点 " +
+                            child->name + "；新子节点写在外层 inherit 体里");
+        }
+    }
     return true;
 }
 
@@ -790,11 +868,15 @@ bool Desugarer::desugarInherit(const Stmt& stmt, const Scope& scope, const Repea
     }
 
     // 模板体的结构：每个实例的子节点加「实例名_」前缀，避免多次实例化撞名。
+    std::vector<TemplateChildInfo> templateChildren;
+    templateChildren.reserve(decl.children.size());
     for (const StmtPtr& child : decl.children) {
         if (!child) continue;
+        TemplateChildInfo info;
         if (!desugarTemplateChild(*child, paramScope, node->name, instanceOrigin,
-                                  node->children))
+                                  node->children, &info))
             return false;
+        templateChildren.push_back(std::move(info));
     }
 
     // 继承体的属性：调用处作用域；同路径替换，新路径追加。
@@ -818,6 +900,19 @@ bool Desugarer::desugarInherit(const Stmt& stmt, const Scope& scope, const Repea
 
     for (const StmtPtr& child : stmt.children) {
         if (!child) continue;
+        if (child->kind == Stmt::Kind::Node && !child->name.empty()) {
+            bool overridden = false;
+            for (const TemplateChildInfo& info : templateChildren) {
+                if (info.source != nullptr && info.source->name == child->name) {
+                    if (!mergeTemplateChildOverride(*info.node, info, *child, scope, rn,
+                                                    instanceOrigin))
+                        return false;
+                    overridden = true;
+                    break;
+                }
+            }
+            if (overridden) continue;
+        }
         if (child->kind == Stmt::Kind::Node) {
             if (!desugarNode(*child, scope, rn, instanceOrigin, /*topLevel=*/false,
                              node->children))

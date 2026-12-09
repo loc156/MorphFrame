@@ -3,10 +3,12 @@
 # ===========================================================================
 # 模板体可以带子节点了：实例化时子节点名加「实例名_」前缀，多次实例化不撞名。
 #   template card rect (w, h, c, r, title, sub) { … text title … text sub … }
-#   inherit card back { … }   →  back_title / back_sub
+#   inherit card back { … text title { .text = … } … }
+#     →  back_title / back_sub；按模板原名覆盖子节点属性，嵌套同理。
 #
 # 模板体里的子节点不能写 let / fn / repeat / inherit / template；
 # 只收普通节点。子节点还必须命名（否则加不了前缀）。
+# 覆盖体只改属性 / 递归覆盖已有子节点，不能新增子节点。
 #
 # 跑法：
 #   MorphFrame.exe design\x-layer\template-card.xmfscene --check
@@ -47,4 +49,13 @@ template card rect (w = 420, h = 220, c = bgAlt, r = 18,
 inherit card back {
   .place.at = (480, 270)
   .stack.alpha = 0.95
+
+  # 按模板里的「原名」覆盖子节点属性；实际生成名是 back_title / back_sub。
+  text title {
+    .text = "按名覆盖的标题"
+  }
+
+  text sub {
+    .text = "override back_title / back_sub"
+  }
 }

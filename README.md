@@ -16,9 +16,9 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > `docs\` 下那五份同理（v0.2 的规则 / 语义 / 教程，只留档）。
 > v1 的夹具现在 **46 个**（解析 / 链接 / 求值三层，全在 `scenes\errors\`）。
 > **x 层第一版（2026-12）**：`.xmfscene` 支持 `let` / 表达式 `fn` / `repeat`（计数 / 值列表 /
-> 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值），见
-> `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 48 项。
-> 子节点按名覆盖 / 模板继承模板 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
+> 体内局部 `let`）、`template` / `inherit`（结构模板 + 参数/默认值 + 子节点按名覆盖），见
+> `design\x-layer-v1.md`；`--desugar` / `--fmt`，`--selftest-x` 54 项。
+> 模板继承模板 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
 
 ---
 
@@ -149,7 +149,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe design\x-layer\fourier-square.xmfscene --check
 & $exe design\x-layer\template-card.xmfscene --still 0.5 --theme paper -o out\card.png
 & $exe design\m-case\fourier-square.mfscene --fmt | Out-File -Encoding utf8 out\fourier-fmt.mfscene
-& $exe --selftest-x                                   # x 前端自检（48 项）
+& $exe --selftest-x                                   # x 前端自检（54 项）
 ```
 
 `--play` / 编辑器 / `--set-value` 第一版不接 x：先 `--desugar` 出来再走 m。

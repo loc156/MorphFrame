@@ -3,13 +3,13 @@
 > **状态**：第一版已实现（2026-12）：解析 / 脱糖 / `--desugar` / `--fmt` / `--selftest-x` /
 > `--check` / `--still` / `--scrub-check` / `--check-frames` 已通；验收样本 56 节点 /
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
-> 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数）** 也已落地。
-> **没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
+> 「第 k 轮，i=…」。第二批的 **template / inherit（结构模板，带参数、子节点和按名覆盖）**
+> 也已落地。**没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
 > 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
-> 以及结构级 `template` / `inherit`（带参数、默认值和模板体子节点）。
-> **不做**按名覆盖模板子节点 / 模板继承模板 / 模板体里的 x 语句 / 节点宏 / 节点引用。
+> 以及结构级 `template` / `inherit`（带参数、默认值、模板体子节点、按原名覆盖）。
+> **不做**模板继承模板 / 模板体里的 x 语句 / 节点宏 / 节点引用。
 >
 > 依据：`design\m-case\fourier-square.mfscene`（437 行当前 m 案例）和
 > `design\m-case\FINDINGS.md`（痛点计数）。验收样本：
@@ -158,8 +158,12 @@ inherit <模板名> <实例名> [(实参, …)] {
 - 模板体里的每个子节点都必须**有名字**；实例化时名字加「实例名_」前缀：
   实例 `back` 的 `title` → `back_title`，再下一层 `sub` → `back_title_sub`。
   repeat 里实例名先展开 `$i`，所以前缀自带下标；生成后全场景唯一。
-- 模板子节点先实例化，`inherit` 体的子节点追加在后面；实例**不能按名字覆盖**
-  模板子节点（下一批）。要改模板子节点的内容，用模板参数。
+- 模板子节点先实例化，`inherit` 体的子节点追加在后面。
+- 实例按**模板里的原名**覆盖模板子节点属性：`text title { .text = "…" }` 改的是
+  生成后的 `back_title`；嵌套同理（`group box { text label { … } }` → `back_box_label`）。
+  **实际生成名（`back_title`）不用于覆盖**。
+- 覆盖必须类型一致（模板里是 `text`，覆盖也写 `text`）；覆盖体只能改属性、递归覆盖
+  已有的模板子节点，**不能新增子节点**——新子节点写在外层 `inherit` 体里。要换内容优先用模板参数。
 - 模板是顶层声明；必须在 `inherit` 之前定义。模板名和 let/fn 不混用（同名报错）。
 - 参数是**裸名字**，在模板体的属性表达式和模板子节点表达式里都可见；
   不能遮蔽内置名 / 顶层的 let/fn/模板。
@@ -173,10 +177,11 @@ inherit <模板名> <实例名> [(实参, …)] {
 - 诊断：模板里节点/属性的错误带 `（inherit 模板名）`；在 repeat 里再叠一层
   `（repeat 第 k 轮，i=…；inherit 模板名）`。行号指向模板声明处。
 - `--desugar` 只输出实例，不输出 `template` 声明。
-- 示例：`design\x-layer\template-card.xmfscene`（卡片模板 + 标题/副标题子节点）。
+- 示例：`design\x-layer\template-card.xmfscene`（卡片模板 + 标题/副标题子节点，
+  实例按原名覆盖两个子节点的 `.text`）。
 
-第一版没做：按名字覆盖模板子节点、模板继承模板、模板体内的 `repeat` / `inherit`、
-命名实参、可变参数、unused 模板的函数体/默认值校验。
+第一版没做：模板继承模板、模板体内的 `repeat` / `inherit`、命名实参、可变参数、
+unused 模板的函数体/默认值校验。
 
 ## 7. 常量上下文
 
@@ -244,19 +249,19 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 2. 两份文件各自 `--check` 0 错、`--scrub-check 16` 通过、`--check-frames 20` 无运行期问题。
 3. `--desugar` 输出能重新 parse + link；`--fmt` 对 m 幂等（打印两次逐字节相同），
    x 上 `--fmt` 等价于 `--desugar`。
-4. `--selftest-x` 48 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
+4. `--selftest-x` 54 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
    列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`、
    repeat 的链接/求值轮次注记、`--fmt` 幂等、template 默认值 / 传参 / 默认引用前参 /
    缺参 / 多参 / 前向 / 重名 / 遮蔽、inherit 覆盖 / 子节点 / 嵌套 / repeat、
-   结构模板的前缀 / 重复实例 / 嵌套 / 缺名 / x 语句 / global / 撞名。
+   结构模板的前缀 / 重复实例 / 嵌套 / 缺名 / x 语句 / global / 撞名，
+   模板子节点按名覆盖 / 嵌套覆盖 / 新子节点 / repeat 覆盖 / 类型不符 / 覆盖体新增。
 5. 模板样例 `design\x-layer\template-card.xmfscene`（结构版）的 `--check` 0 错、
-   `--still` 出图；实例子节点名 `back_title` / `back_sub`；
+   `--still` 出图；实例子节点名 `back_title` / `back_sub`，并按原名覆盖 `.text`；
 6. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 
-- 按名字覆盖模板子节点、模板继承模板、模板体内的 `repeat` / `inherit`、
-  命名实参 / 可变参数；
+- 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
 - 节点宏 / `fn` 返回节点；节点引用 / 轨道引用（`A.at`）；
 - 嵌套 `repeat`；`let` / `fn` 写在节点块里（顶层 + repeat 体局部 let 之外）；
 - 运行时变量、跨帧状态、语句级 `if`、别名（`&&` / `||`）、`include` / 多文件；
@@ -274,14 +279,13 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 5. 统一入口 + 扩展名闸门（`.mfscene` 里写 let/fn/repeat 给「改扩展名」提示）；
 6. repeat 轮次诊断：展开节点的 `origin` 进 link / eval / prepare 的诊断文案；
 7. 第二批：template / inherit（结构模板 + 位置参数 + 默认值），模板体可带普通子节点，
-   实例化时加「实例名_」前缀；
-8. `--selftest-x` 48 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
+   实例化时加「实例名_」前缀；实例可按模板原名覆盖子节点属性（可嵌套）；
+8. `--selftest-x` 54 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
    `--check-frames` / `--link` / `--ast` 对 x 生效。
 
 还没做（下一批）：
 
-- 按名字覆盖模板子节点、模板继承模板、模板体内的 `repeat` / `inherit`、
-  命名实参 / 可变参数；
+- 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
 - `--play` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - `scenes\errors-x\` 落盘夹具；
