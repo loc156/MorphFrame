@@ -37,7 +37,7 @@ $exe = ".\MorphFrame.exe"
 | `--check` | 解析 + 链接 + 准备，不渲染 |
 | `--link` / `--ast` | 链接报告 / 语法树 |
 | `--check-frames <n>` | 沿时间轴扫运行期错误 |
-| `--scrub-check <n>` | 抖动校验（纯函数底线，§2） |
+| `--scrub-check <n>` | 抖动校验（同一帧换顺序渲染结果不变） |
 | `--play` | 预览窗口（空格播放，←→ 逐帧，T 主题，R 重读） |
 | `--edit` | 文本编辑器（文本即真理） |
 | `--set-value` / `--set-key` | 改一个值 / 挪一个关键帧（只动源码那一段） |
@@ -49,9 +49,6 @@ $exe = ".\MorphFrame.exe"
 - `scenes\errors\`、`scenes\errors-x\`：错误夹具，给 `--check-fixtures` / `--check-fixtures-x` 用；
 - `examples\*.xmfscene`：x 层样例（`fourier-square` / `template-card`）；
 - `examples\fourier-square.mfscene`：上面的 x 样例对应的 m 参考。
-
-历史 v0.2 方言的 `.xmfscene`（tangent / integral / probes / fx）**没有打进这个包**；
-它们只留在源码仓库的 `scenes\` 里作历史证据，新前端读不了。
 
 ## 已知限制（1.0）
 

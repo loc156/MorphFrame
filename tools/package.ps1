@@ -78,11 +78,14 @@ $stageRoot = Join-Path $OutDir "MorphFrame-$Version-win64"
 if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
 New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 
-foreach ($f in @("MorphFrame.exe", "README.md", "RELEASE-1.0.md", "QUICKSTART.md", "VERSION", "LICENSE")) {
+foreach ($f in @("MorphFrame.exe", "RELEASE-1.0.md", "QUICKSTART.md", "VERSION", "LICENSE")) {
     $src = if ($f -eq "MorphFrame.exe") { $exe } else { Join-Path $root $f }
     if (-not (Test-Path $src)) { throw "missing package input: $f" }
     Copy-Item $src (Join-Path $stageRoot $f)
 }
+$releaseReadme = Join-Path $root "packaging\README.md"
+if (-not (Test-Path $releaseReadme)) { throw "missing package input: packaging\README.md" }
+Copy-Item $releaseReadme (Join-Path $stageRoot "README.md")
 
 $scenesOut = Join-Path $stageRoot "scenes"
 New-Item -ItemType Directory -Force -Path $scenesOut | Out-Null
@@ -100,8 +103,10 @@ Copy-Item (Join-Path $root "design\m-case\fourier-square.mfscene") $examplesOut
 
 $docsOut = Join-Path $stageRoot "docs"
 New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
-foreach ($d in @("mfscene-v1.md", "x-layer-v1.md", "math-v1.md")) {
-    Copy-Item (Join-Path $root "design\$d") $docsOut
+foreach ($d in @("scene-v1.md", "x-layer-v1.md", "math-v1.md")) {
+    $src = Join-Path $root "packaging\docs\$d"
+    if (-not (Test-Path $src)) { throw "missing package doc: $d" }
+    Copy-Item $src $docsOut
 }
 
 # Guard: no historical v0.2 `.xmfscene` may sneak into the package. Only the

@@ -158,8 +158,7 @@ void printHelp() {
         "  --ssaa <n>        超采样 1-4，默认 1（2 = 渲 2 倍再缩回）\n"
         "\n"
         "外观\n"
-        "  --scene <名>      testcard（测试卡，默认）/ poster（示例版式，判断风格用）\n"
-        "  --scene-file <文件>  用 .mfscene / .xmfscene 场景文件（和 --scene 二选一）\n"
+        "  --scene-file <文件>  用 .mfscene / .xmfscene 场景文件\n"
         "  --check           只解析场景文件 + 链接，不渲染（查语法用）\n"
         "  --ast             按 v1 语法解析场景文件并打印节点树（不链接、不求值、不渲染）\n"
         "  --link            按 v1 语法链接：查类型 / 属性 / 结构规则，区分不认识与未实现\n"
@@ -195,8 +194,8 @@ void printHelp() {
         "  --version         版本与构建信息\n"
         "  --help, -h        这一屏\n"
         "\n"
-        "场景文件：.mfscene 见 design\\mfscene-v1.md；.xmfscene 见 design\\x-layer-v1.md。\n"
-        "示例在 scenes\\hello.mfscene 和 design\\x-layer\\fourier-square.xmfscene。\n");
+        "场景文件：.mfscene / .xmfscene；说明见 README 和 docs。\n"
+        "示例：scenes\\hello.mfscene；x 示例：examples\\fourier-square.xmfscene。\n");
 }
 
 bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& error) {
@@ -264,8 +263,8 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         } else if (a == "--software") {
             opt.software = true;
         } else if (a == "--scene") {
-            if (!needValue(i, args, "--scene", error)) return false;
-            opt.scene = args[++i];
+            error = "--scene 已移除；请用 --scene-file <场景文件>";
+            return false;
         } else if (a == "--scene-file") {
             if (!needValue(i, args, "--scene-file", error)) return false;
             opt.sceneFile = args[++i];
@@ -394,10 +393,6 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
     }
     if (opt.filmstrip < 0 || opt.filmstrip > 64) {
         error = "--filmstrip 只能是 1..64";
-        return false;
-    }
-    if (opt.scene != "testcard" && opt.scene != "poster") {
-        error = "--scene 只能是 testcard 或 poster";
         return false;
     }
     if (findTheme(opt.theme) == nullptr) {
@@ -537,7 +532,7 @@ int runInteractive() {
     printVersion();
     std::printf("交互模式：一行一条命令。\n");
     std::printf("  写的就是命令行里 MorphFrame.exe 后面那串参数，例如 --frame 12 -o a.png\n");
-    std::printf("  也可以第一个词直接给场景文件：scenes\\wave.mfscene --play\n");
+    std::printf("  也可以第一个词直接给场景文件：scenes\\hello.mfscene --play\n");
     std::printf("  help 看全部选项，exit 退出。\n\n");
 
     std::string line;
