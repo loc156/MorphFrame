@@ -322,6 +322,11 @@ struct Linker {
         const bool geomNode = (n.type == "path" || n.type == "line");
         for (const Attr& a : n.attrs) {
             const bool pointAttr = (a.path.size() == 1 && a.path[0] == "point");
+            // §13.11：len/head 是**由这条路径的几何算出来的**，所以只在 paint.* 里
+            // 有定义；写在 place.* / points / count / point / closed 等几何属性里
+            // 会循环（也算不出来）。以前 link 只按"节点类型"放行，求值到那里会把
+            // len 当枚举值，报一句看不懂的类型错。
+            const bool paintAttr = !a.path.empty() && a.path[0] == "paint";
             scanNames(a.value, [&](const Expr& e) {
                 if (e.kind != ExprKind::Ident) return;
                 const std::string& name = e.text;
@@ -329,9 +334,16 @@ struct Linker {
                     error(e.line, e.col,
                           "\"" + name + "\" 只在 .point 的值里有意义（§9.3：i 是序号、u 是 i/(count-1)）");
                 }
-                if ((name == "len" || name == "head") && !geomNode) {
-                    error(e.line, e.col,
-                          "\"" + name + "\" 只在 path / line 的属性值里有意义（§13.11：它们是这条路径的弧长）");
+                if (name == "len" || name == "head") {
+                    if (!geomNode) {
+                        error(e.line, e.col,
+                              "\"" + name + "\" 只在 path / line 的 paint.* 属性值里有意义"
+                              "（§13.11：它们是这条路径的弧长）");
+                    } else if (!paintAttr) {
+                        error(e.line, e.col,
+                              "\"" + name + "\" 只能在 path / line 的 paint.* 属性值里用"
+                              "（§13.11：len 本身就是由点/形状算出来的，写在几何属性里会循环）");
+                    }
                 }
             });
         }
@@ -632,6 +644,24 @@ struct Linker {
             if (textAttr != nullptr && fmt != nullptr) {
                 error(fmt->line, fmt->col, "text 与 format 二选一，不能都给（附录 B·B1）");
             }
+            // 附录 A·A2：文字没有默认色；两样都没有就什么都画不出来（静态可判）。
+            if (color == nullptr) {
+                error(n.line, n.col,
+                      "text 没有 paint.color（附录 A·A2：文字无默认色，不按类型给默认值）");
+            }
+            if (textAttr == nullptr && fmt == nullptr) {
+                error(n.line, n.col,
+                      "text 既没有 .text 也没有 .format（附录 B·B1：二选一，且必须有一个）");
+            }
+        }
+        // 附录 A·A7：line 的 color 就是它的墨；没有 color 就没有可画的东西。
+        if (n.type == "line" && color == nullptr) {
+            error(n.line, n.col,
+                  "line 没有 paint.color 就没有墨（附录 A·A7：line 的 color 就是它的墨）");
+        }
+        // §9.2：rect / ellipse 是「盒子」，没有 place.size 画不出盒子。
+        if ((n.type == "rect" || n.type == "ellipse") && n.findAttr("place.size") == nullptr) {
+            error(n.line, n.col, n.type + " 没有 place.size，画不出盒子（§9.2）");
         }
         // §10：clip 载体是「有形状的节点」（rect / ellipse / path）。
         // line 只有一条线、没有面积；以前 link 放过去，求值层静默不裁子节点。
@@ -657,6 +687,10 @@ struct Linker {
                 }
                 if (count != nullptr && point == nullptr) {
                     error(count->line, count->col, ".count 要配 .point（§9.3：没有点的规则画不出路径）");
+                }
+                if (point == nullptr && count == nullptr) {
+                    error(n.line, n.col,
+                          "path 既没有 .points 也没有 .count + .point（§9.3：路径没有点可画）");
                 }
             }
         }

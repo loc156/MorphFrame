@@ -5,8 +5,9 @@
 > 基线（HEAD `50f2ec7`）：Release + Debug、`--selftest-v1` 165、`--check-fixtures` 46、
 > `--editor-selftest` 64、`--editor-shot` 全绿。
 
-本轮结束后：`--selftest-v1` **177**（新增 13b/13c/13d/13e/13f/14b/14c/18b，共 12 项，
-165 + 12 = 177），46 夹具 / 64 编辑器自检 / `--editor-shot` 全绿。
+本轮结束后：`--selftest-v1` **185**（新增 13b/13c/13d/13e/13f/14b/14c/18b 共 12 项，
+再加 O8/O5 的 8 条 link 用例，165 + 20 = 185），46 夹具 / 64 编辑器自检 /
+`--editor-shot` 全绿。
 
 记账规则：**先复现、再记账、验收后才改**。下面「已修」每一条都有
 可复现的输入与修后证据；「未修」是已经复现、但需要先定语义或会改面子的账。
@@ -33,6 +34,8 @@
 | F14 | 非均匀 `scale` + `rot` 的顺序：旧代码 `R*S` 把旋转后的矩形剪切成平行四边形 | §10 旧措辞有两种读法；旧文档明确「先缩放 → 再旋转」 | 改成 `S*R*T`，§10 同步改成 `scale → rotate → translate`；`--selftest-v1`「scale→rotate」 |
 | F15 | rect / ellipse 的 `paint.dash` / `dashOffset` / `cap` / `join` 只在 link 接受，求值层按实线画 | §9.2 / A4 / README 都说支持 | 实线 join 走原生几何 + stroke style；虚线把 rect/ellipse 轮廓转成折线后复用 `splitDashes`；自检「rect 虚线」「ellipse 虚线」「rect join」 |
 | F16 | `--still` / 出片 / 联系表对求值 fatal 仍返回 0；README 说 `--check` 会跑第 0 帧求值 | 测试守门人不能把「场景有致命错误」当成功 | `--still` / 出片 / 联系表改为返回 1；README 改正为「`--check` 只解析 + 链接」 |
+| F17 | link 放过一批静态可判的缺属性：text / line 无 `paint.color`、text 无 `text`/`format`、rect / ellipse 无 `place.size`、path 无点 | A2 / A7 / B1 / §9.2 / §9.3 都是必需的 | link 补 5 条；`--check` 现在就能拦（自检 8 条新 case） |
+| F18 | `len` / `head` 只在求值层 `drawStroked` 里可见；写在 `.stack.alpha` / `.place.at` 等属性里会把 `len` 当枚举，报难懂的类型错 | §7.1 / §13.11 原话是「path / line 的属性值」 | 规格收窄为 `paint.*`；link 对几何属性里的 `len/head` 报明确错误（自检「len 写几何属性」「head 写 paint」） |
 
 ### 复现片段（修前）
 
@@ -112,23 +115,11 @@ B2·3 是 `行进距 = max(行内容高, 字号 × lineHeight)`，并假设宿�
 需要宿主提供「自然行高」才能正确实现（`TextMetrics` 现在只有 `width`）；
 本轮没扩接口，记在这里。
 
-### O5（中）`len` / `head` 只在 `drawStroked` 里可见，不是「path / line 的所有属性值」
+### O5（已修，见 F18）`len` / `head` 只在 `drawStroked` 里可见
 
-§7.1 / §13.11 写的是「`len` / `head` 在 `path` / `line` **的属性值**里可见」。
-实现只在 `drawStroked`（paint / dash / arrow 那一段）压 `PathScope`；
-`.stack.alpha = len / 400`、`.place.at = (len, 0)` 等会走到
-`evalIdent` 的兜底分支，把 `len` 当**枚举值**，报「不能对 枚举 和 数字 做 /」，
-节点随后因 NaN 不画。
-
-复现：
-```mfscene
-path p { .points = [ (0,0), (100,0), (100,100) ]
-         .stack.alpha = len / 400 .paint.stroke = fg .paint.width = 3 }
-```
-
-两种收口方式：把 `PathScope` 提前到 `evalNode` 的 alpha / transform 之前
-（需要先建几何，且 `.count` / `.points` 本身不能引用 `len`，要明确禁止）；
-或者把 §7.1 收窄成「paint.* 属性值里可见」，在 link 给明确诊断。本轮没动。
+按建议把规格收窄成 **`paint.*` 属性值**：`.stack.alpha = len / 400` 现在 link 直接报
+「len 只能在 path / line 的 paint.* 属性值里用」，不再走到求值层变成枚举值。
+`slice-arc` 的 `.paint.dashOffset = head` / `.paint.dash = (len/160, ...)` 仍然有效。
 
 ### O6（低-中）裁剪载体 `path` 忽略 `progress`
 
@@ -143,22 +134,12 @@ path p { .points = [ (0,0), (100,0), (100,100) ]
 会让渐变映射跟着变；A2 只警告「path 的顶点一动画整块渐变会抖」。
 是否算预期，取决于「progress 是几何还是画法」；先记账。
 
-### O8（中）link 放过一批「渲染期才报」的缺属性
+### O8（已修，见 F17）link 放过一批「渲染期才报」的缺属性
 
-以下都能通过 `--check`（link 也过），到 `--still` 才报错；而 `--still` 的退出码
-仍然是 0（见 O9）。这些都是**静态可判**的缺属性：
-
-| 场景 | 现状 |
-|---|---|
-| `text t { .text="x" }` | link 过；求值报「text 没有 paint.color」 |
-| `line l { ... }`（无 `paint.color`） | link 过；求值报「line 没有 paint.color 就没有墨」 |
-| `text t { }`（无 text / format） | link 过；求值报「既没有 .text 也没有 .format」 |
-| `rect a { .paint.color=fg }`（无 size） | link 过；求值报「没有 place.size」 |
-| `path p { .paint.color=fg }`（无 points / count） | link 过；求值报「既没有 .points 也没有 ...」 |
-
-加 link 检查会动到 `--selftest-v1` 里大量「最小片段」的自检用例（它们本来就
-只写被测属性、不写 size/color），所以本轮**没有**加；要加的话得同批给那些用例
-补成合法场景，否则精确诊断计数会全红。
+本轮补了 5 条静态检查：text / line 无 `paint.color`、text 无 `text` / `format`、
+rect / ellipse 无 `place.size`、path 无 `points` / `point`。`--check` 现在直接 exit 1，
+不用等到 `--still`。同批给 `--selftest-v1` 的 37 条最小片段补了合法属性，另加 8 条
+专门测这些错误的正例 / 反例。
 
 ### O9（已修，见 F16）`--check` 的措辞；`--still` / 出片 / 联系表的退出码
 
@@ -167,10 +148,9 @@ path p { .points = [ (0,0), (100,0), (100,100) ]
   方便看现场）；`--check-frames` 本来就是 1。
 - 复现：`gradient = linear` 缺 `paint.color2`，`--still` 现在 exit 1，合法场景仍 exit 0。
 
-### O12（低）`text` / `line` 的多数属性在 `len` / `head` 之外还有「文档与实现分层」问题
+### O12（已并入 O5 / O8）
 
-见 O5；另外 O8 这类「静态可判的缺属性」仍只在求值期报。**link 的静态检查面**和
-**支持表**需要一次对账。
+`len/head` 作用域与静态缺属性都已收口，见 F17 / F18；没有单独的遗留项。
 
 ### O13（待定）`text` 有 `place.size` 时 `pivot` 默认仍是 (0,0)
 
@@ -225,11 +205,8 @@ A2 没有定义域条款；要补的话应在求值层报 `§7.4` 的定义域�
 
 ---
 
-## 四、后续建议（O1 / O2 / O9 已做）
+## 四、后续建议（O1 / O2 / O5 / O8 / O9 已做）
 
-1. **O8 + O12**（link 静态检查面）：缺 color / size / text-format / points 的场景
-   现在要等求值期；补 link 时要同批给 `--selftest-v1` 的最小用例补合法属性。
-2. **O3/O4**（字号小数 / 行距 max）需要动 `TextMetrics` 与格式缓存，建议合在一起做。
-3. **O5**（`len/head` 作用域）建议把规格收窄成 `paint.*`，link 给明确错误。
-4. **O6/O7/O13**（clip progress、渐变 bbox、text pivot）先把期望写进文档，等实际用法。
-5. **O15/O16/O17/O18** 是优化与定义域诊断，不急。
+1. **O3/O4**（字号小数 / 行距 max）需要动 `TextMetrics` 与格式缓存，建议合在一起做。
+2. **O6/O7/O13**（clip progress、渐变 bbox、text pivot）先把期望写进文档，等实际用法。
+3. **O15/O16/O17/O18** 是优化与定义域诊断，不急。

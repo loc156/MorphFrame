@@ -56,7 +56,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 | `stack.*` | `alpha` `visible` `layer` `z` `clip`（clip 只作用于**子节点**，载体是 `rect` / `ellipse` / `path` 自己的轮廓，圆角与旋转都算准，§10）、`blur`（节点级高斯模糊，半径按**屏幕像素**，§D·D2） |
 | `rect` | `radius`（夹到 `min(w,h)/2`） |
 | `text` | `type.font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines`、`text` / `format`、`value` |
-| `path` | `points`（列表）或 `count` + `point`（点函数，值里可引用 `i` 与 `u`）、`closed`、`smooth`（Catmull-Rom）、`tension`；属性值里可引用 `len`（总弧长）与 `head`（= len × progress） |
+| `path` | `points`（列表）或 `count` + `point`（点函数，值里可引用 `i` 与 `u`）、`closed`、`smooth`（Catmull-Rom）、`tension`；**`paint.*` 属性值**里可引用 `len`（总弧长）与 `head`（= len × progress） |
 | 渐变 | `paint.gradient` = linear / radial（+ `color2` 两个色标）、`gradientFrom` / `gradientTo` / `gradientCenter` / `gradientRadius`、`gradientUnits` = object / user。**只作用于填充**，描边永远纯色（§A2）；radial 在非方盒里会拉成椭圆（期望行为） |
 | 语义 | 变换 rotate→scale→translate（rect/ellipse pivot 默认盒心，其余 (0,0)）、alpha 沿树相乘、`visible=off` 跳子树、z/layer 全局排序、行距 = 字号 × lineHeight、`\n` 分行、`lines` 只画前 N 行但块高按全部、模板 `{{ }}` 与 `{v}{名字}{t}{frame}{fps}`、`progress` 沿弧长裁剪、`dash` 沿弧长拆段、箭头是 V 线并跟着可见末端 |
 | 颜色 | 六个颜色角色 → 宿主主题（`bgAlt` 取主题的 `surface`）；**角色名在表达式里是真颜色**，可 `.r/.g/.b/.a` 取分量（0..1），可 `==` / `!=` 比较 |
@@ -114,7 +114,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 | `l35-point-no-count` | §9.3 `.point` 要配 `.count` |
 | `l36-count-no-point` | §9.3 `.count` 要配 `.point` |
 | `l37-i-scope` | §9.3 `i` 只在 `.point` 里有效 |
-| `l38-len-scope` | §13.11 `len` 只在 `path` 里有效 |
+| `l38-len-scope` | §13.11 `len` 只在 `path` / `line` 的 `paint.*` 属性值里有效 |
 | `l39-dash-odd` | §13.10 dash 图案要有偶数个长度 |
 | `l40-dash-vector-item` | §13.10 dash 列表里每一项要是数 |
 | `l41-conic` | §A3 `gradient = conic` 还没实现（认识但未实现） |
