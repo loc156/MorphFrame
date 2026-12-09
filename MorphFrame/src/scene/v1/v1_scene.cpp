@@ -2,11 +2,13 @@
 // v1_scene.cpp —— §2 / §10 的求值实现（这一片只做 global / group / rect）
 // ===========================================================================
 //
-// 变换的合成（§10 原句「rotate → scale → translate；pivot 相对节点自身坐标」）：
+// 变换的合成（§10 原句「scale → rotate → translate；pivot 相对节点自身坐标」）：
 //
-//   local = R(pivot) * S(pivot) * T(at − pivot)
+//   local = S(pivot) * R(pivot) * T(at − pivot)
 //   world = local * parent        ← Mat3x2 是「先左后右」，所以 local 在左
 //
+// 先绕 pivot 缩放（局部轴），再绕 pivot 旋转，最后把 pivot 摆到 `at` 上。
+// 顺序不能反：非均匀 scale 如果作用在旋转之后（R*S），矩形会被剪切成平行四边形。
 // `rect` 的盒子是局部 (0,0)-(w,h)，`pivot` 默认取盒子中心（§10）；
 // `group` 没有 size，`pivot` 默认 (0,0)，所以组的原点就落在 `at` 上。
 //
@@ -53,14 +55,17 @@ bool isHandledAttr(const std::string& type, const std::string& path) {
                path == "paint.stroke" || path == "paint.width" || path == "paint.color2" ||
                path == "paint.gradient" || path == "paint.gradientFrom" ||
                path == "paint.gradientTo" || path == "paint.gradientCenter" ||
-               path == "paint.gradientRadius" || path == "paint.gradientUnits";
+               path == "paint.gradientRadius" || path == "paint.gradientUnits" ||
+               path == "paint.cap" || path == "paint.join" || path == "paint.dash" ||
+               path == "paint.dashOffset";
     }
     if (type == "ellipse") {
         return path == "place.size" || path == "paint.color" || path == "paint.stroke" ||
                path == "paint.width" || path == "paint.color2" || path == "paint.gradient" ||
                path == "paint.gradientFrom" || path == "paint.gradientTo" ||
                path == "paint.gradientCenter" || path == "paint.gradientRadius" ||
-               path == "paint.gradientUnits";
+               path == "paint.gradientUnits" || path == "paint.cap" || path == "paint.join" ||
+               path == "paint.dash" || path == "paint.dashOffset";
     }
     if (type == "line") {
         // line 没有 stroke（§A7），墨就是 paint.color；也没有 size（§9.2）
@@ -404,9 +409,10 @@ struct Item {
             }
         }
 
-        // §10：rotate → scale → translate；pivot 相对节点自身坐标
-        Mat3x2 m = Mat3x2::rotate(static_cast<float>(rot), pivot);
-        m = m * Mat3x2::scale(static_cast<float>(sx), static_cast<float>(sy), pivot);
+        // §10：scale → rotate → translate（pivot 相对节点自身坐标）。
+        // 先局部缩放，再整体旋转；写成 R*S 的话非均匀 scale 会剪切旋转后的形状。
+        Mat3x2 m = Mat3x2::scale(static_cast<float>(sx), static_cast<float>(sy), pivot);
+        m = m * Mat3x2::rotate(static_cast<float>(rot), pivot);
         m = m * Mat3x2::translate(DVec2{at.x - pivot.x, at.y - pivot.y});
         return m;
     }
@@ -458,23 +464,99 @@ struct Item {
                              world.apply(DVec2{size.x, size.y}), alpha)) {
                 return;
             }
-            Cmd c;
+            double radius = 0.0;
+            CmdKind kind = CmdKind::Ellipse;
             if (n.type == "rect") {
-                double radius = number(n, "radius", 0.0);
+                radius = number(n, "radius", 0.0);
                 const double maxR = std::min(size.x, size.y) * 0.5;
                 if (!(radius > 0.0)) radius = 0.0;
                 if (radius > maxR) radius = maxR;  // §9.1：夹到 min(w,h)/2
-                c.kind = (radius > 0.0) ? CmdKind::RoundRect : CmdKind::Rect;
-                c.radius = static_cast<float>(radius);
-            } else {
-                c.kind = CmdKind::Ellipse;
+                kind = (radius > 0.0) ? CmdKind::RoundRect : CmdKind::Rect;
             }
-            c.xform = world;
-            c.box = Rect{0.0f, 0.0f, size.x, size.y};
-            bool any = false;
-            if (applyGradientFill(n, alpha, DVec2{0.0f, 0.0f}, size, c)) any = true;
-            else if (applyFill(n, alpha, c)) any = true;
-            if (applyStroke(n, alpha, c)) any = true;
+            const Rect box{0.0f, 0.0f, size.x, size.y};
+
+            // 填充：纯色或渐变（§A2）。渐变只作用于 fill，描边永远纯色。
+            auto applyBoxFill = [&](Cmd& c) {
+                if (applyGradientFill(n, alpha, DVec2{0.0f, 0.0f}, size, c)) return true;
+                return applyFill(n, alpha, c);
+            };
+            auto makeBoxCmd = [&]() {
+                Cmd c;
+                c.kind = kind;
+                c.xform = world;
+                c.box = box;
+                c.radius = static_cast<float>(radius);
+                return c;
+            };
+
+            const Attr* strokeAttr = n.findAttr("paint.stroke");
+            DColor strokeColor;
+            bool hasStroke = false;
+            double width = 1.0;
+            int cap = 0;
+            int join = 0;
+            if (strokeAttr != nullptr) {
+                hasStroke = color(n, "paint.stroke", strokeColor);
+                width = number(n, "paint.width", 1.0);
+                if (!(width >= 0.0)) {
+                    rep_.add(n.line, n.col, true, "paint.width 不能是负数（附录 A·A3）");
+                    width = 0.0;
+                }
+                std::string capName = "butt";
+                std::string joinName = "miter";
+                enumName(n, "paint.cap", capName);
+                enumName(n, "paint.join", joinName);
+                cap = (capName == "round") ? 1 : (capName == "square" ? 2 : 0);
+                join = (joinName == "round") ? 1 : (joinName == "bevel" ? 2 : 0);
+            }
+
+            const Attr* dashAttr = n.findAttr("paint.dash");
+            if (dashAttr != nullptr && hasStroke) {
+                // §A4：虚线作用于所有描边。rect / ellipse 的实线仍走原生指令，
+                // 只有虚线才需要把轮廓变成折线来沿弧长拆段（起点按 A4 的实现约定）。
+                PathGeom outline =
+                    (n.type == "rect")
+                        ? rectOutline(Vec2{static_cast<double>(size.x),
+                                           static_cast<double>(size.y)},
+                                      radius)
+                        : ellipseOutline(Vec2{static_cast<double>(size.x),
+                                              static_cast<double>(size.y)});
+                std::vector<PathGeom> dashes;
+                if (outline.pts.size() < 2 || !collectDashSegments(n, outline, dashAttr, dashes)) {
+                    return;
+                }
+                // 先填后描：填充不受虚线影响，画一整块。
+                Cmd fill = makeBoxCmd();
+                if (applyBoxFill(fill)) emitCmd(n, std::move(fill));
+                for (const PathGeom& d : dashes) {
+                    Cmd c;
+                    c.kind = CmdKind::Path;
+                    c.xform = world;
+                    c.closed = d.closed;
+                    c.points.reserve(d.pts.size());
+                    for (const Vec2& p : d.pts) {
+                        c.points.push_back(DVec2{static_cast<float>(p.x), static_cast<float>(p.y)});
+                    }
+                    c.hasStroke = true;
+                    c.stroke = withAlpha(strokeColor, alpha);
+                    c.strokeWidth = static_cast<float>(width);
+                    c.cap = cap;
+                    c.join = join;
+                    emitCmd(n, std::move(c));
+                }
+                return;
+            }
+
+            Cmd c = makeBoxCmd();
+            bool any = applyBoxFill(c);
+            if (hasStroke) {
+                c.hasStroke = true;
+                c.stroke = withAlpha(strokeColor, alpha);
+                c.strokeWidth = static_cast<float>(width);
+                c.cap = cap;
+                c.join = join;
+                any = true;
+            }
             if (any) emitCmd(n, std::move(c));
         } else if (n.type == "line") {
             // line 就是"两个点的开放 path"——走同一条管线，于是 progress / dash / arrow
@@ -947,6 +1029,41 @@ struct Item {
         drawStroked(n, world, alpha, std::move(geom), false);
     }
 
+    // §A4 / §13.10 的虚线图案解析：path / line / rect / ellipse 共用。
+    // 列表是常量图案（不吃帧表），相位靠 dashOffset 动；虚线只作用于描边。
+    bool collectDashSegments(const Node& n, const PathGeom& geom, const Attr* dashAttr,
+                             std::vector<PathGeom>& dashes) {
+        std::vector<double> pattern;
+        if (dashAttr->value.kind == ValueSource::Kind::List) {
+            for (const ExprPtr& item : dashAttr->value.items) {
+                Value iv;
+                evalExpr(*item, ctx_, iv, rep_);
+                if (iv.isNumber()) {
+                    pattern.push_back(iv.number);
+                } else {
+                    rep_.add(item->line, item->col, true, "dash 列表里每一项要是数字（§13.10）");
+                }
+            }
+        } else {
+            const Value dv = attrValue(*dashAttr);
+            if (dv.isVector()) {
+                pattern.push_back(dv.vec.x);
+                pattern.push_back(dv.vec.y);
+            } else {
+                rep_.add(dashAttr->line, dashAttr->col, true,
+                         "paint.dash 要 (段长, 间隔) 或长度列表 [6, 2, 1, 2]（§A4 / §13.10）");
+            }
+        }
+        const double offset = number(n, "paint.dashOffset", 0.0);
+        std::string dashError;
+        dashes = splitDashes(geom, pattern, offset, 20000, dashError);
+        if (!dashError.empty()) {
+            rep_.add(dashAttr->line, dashAttr->col, true, dashError);
+            return false;
+        }
+        return true;
+    }
+
     // path 与 line 共用的一条绘制管线：§A3 描边 → §A4 虚线 → §A5 箭头。
     // lineMode = true：`paint.color` 就是墨（A7），没有填充；
     // lineMode = false：color 是填充、stroke 是描边。
@@ -1027,38 +1144,8 @@ struct Item {
         // `path` 一写 dash 就整块消失（以前就是这样）。
         const Attr* dashAttr = n.findAttr("paint.dash");
         if (dashAttr != nullptr && hasStroke) {
-            // §13.10：图案两种写法 —— `(段, 间隔)` 的向量，或交替长度的列表
-            // `[6, 2, 1, 2]`（点划线）。列表是**常量图案**（不走帧表），相位靠 dashOffset 动。
-            std::vector<double> pattern;
-            if (dashAttr->value.kind == ValueSource::Kind::List) {
-                for (const ExprPtr& item : dashAttr->value.items) {
-                    Value iv;
-                    evalExpr(*item, ctx_, iv, rep_);
-                    if (iv.isNumber()) {
-                        pattern.push_back(iv.number);
-                    } else {
-                        rep_.add(item->line, item->col, true,
-                                 "dash 列表里每一项要是数字（§13.10）");
-                    }
-                }
-            } else {
-                const Value dv = attrValue(*dashAttr);
-                if (dv.isVector()) {
-                    pattern.push_back(dv.vec.x);
-                    pattern.push_back(dv.vec.y);
-                } else {
-                    rep_.add(dashAttr->line, dashAttr->col, true,
-                             "paint.dash 要 (段长, 间隔) 或长度列表 [6, 2, 1, 2]（§A4 / §13.10）");
-                }
-            }
-            const double offset = number(n, "paint.dashOffset", 0.0);
-            std::string dashError;
-            const std::vector<PathGeom> dashes =
-                splitDashes(visible, pattern, offset, 20000, dashError);
-            if (!dashError.empty()) {
-                rep_.add(dashAttr->line, dashAttr->col, true, dashError);
-                return;
-            }
+            std::vector<PathGeom> dashes;
+            if (!collectDashSegments(n, visible, dashAttr, dashes)) return;
             // 先填后描（§A3）：填充不受虚线影响，画整块；描边再按虚线拆段。
             if (hasFill) emitGeom(visible, true, false);
             for (const PathGeom& d : dashes) emitGeom(d, false, true);

@@ -862,7 +862,23 @@ void Renderer::drawCmd(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const
             }
             if (cmd.hasStroke) {
                 brush->SetColor(toD2D(cmd.stroke));
-                rt->DrawRectangle(box, brush, cmd.strokeWidth);
+                if (cmd.join != 0) {
+                    // 非 miter 的 join 要经过几何 + stroke style（DrawRectangle 不接 style）。
+                    // 90° 直角在 miterLimit=4 下不会被截，所以 join=miter 仍走 DrawRectangle。
+                    ComPtr<ID2D1RectangleGeometry> geo;
+                    const HRESULT hr =
+                        rtFactory->CreateRectangleGeometry(toD2D(cmd.box), geo.GetAddressOf());
+                    if (FAILED(hr) || !geo) {
+                        error = hrText("CreateRectangleGeometry", hr);
+                        return;
+                    }
+                    ID2D1StrokeStyle* style =
+                        strokeStyleFor(rtFactory.Get(), cmd.cap, cmd.join, error);
+                    if (style == nullptr) return;
+                    rt->DrawGeometry(geo.Get(), brush, cmd.strokeWidth, style);
+                } else {
+                    rt->DrawRectangle(box, brush, cmd.strokeWidth);
+                }
             }
             break;
         }
@@ -881,7 +897,9 @@ void Renderer::drawCmd(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const
             }
             if (cmd.hasStroke) {
                 brush->SetColor(toD2D(cmd.stroke));
-                rt->DrawGeometry(geo.Get(), brush, cmd.strokeWidth);
+                ID2D1StrokeStyle* style = strokeStyleFor(rtFactory.Get(), cmd.cap, cmd.join, error);
+                if (style == nullptr) return;
+                rt->DrawGeometry(geo.Get(), brush, cmd.strokeWidth, style);
             }
             break;
         }
@@ -895,7 +913,9 @@ void Renderer::drawCmd(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const
             }
             if (cmd.hasStroke) {
                 brush->SetColor(toD2D(cmd.stroke));
-                rt->DrawEllipse(e, brush, cmd.strokeWidth);
+                ID2D1StrokeStyle* style = strokeStyleFor(rtFactory.Get(), cmd.cap, cmd.join, error);
+                if (style == nullptr) return;
+                rt->DrawEllipse(e, brush, cmd.strokeWidth, style);
             }
             break;
         }

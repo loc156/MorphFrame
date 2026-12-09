@@ -34,6 +34,11 @@ bool buildPath(std::vector<Vec2> points, bool closed, bool smooth, double tensio
 // 按弧长裁剪：保留前 progress 比例（§9.2 的 paint.progress）。progress <= 0 → 空。
 PathGeom trimByProgress(const PathGeom& g, double progress);
 
+// `rect` / `ellipse` 的**描边**轮廓（只给虚线拆段用；实线仍走后端的原生形状）。
+// 起点按 A4 的实现约定：rect 左上角（圆角时是上边起点）顺时针，ellipse 最右点顺时针。
+PathGeom rectOutline(Vec2 size, double radius);
+PathGeom ellipseOutline(Vec2 size);
+
 // 按虚线切成若干段折线（§A4：沿**弧长**铺，段长/间隔/偏移都是局部像素）。
 // `pattern` 是交替的「画 / 空」长度表（§13.10）：长度 2 就是普通的 (段, 间隔)，
 // 更长就是点划线。`offset` 是相位（沿图案往前走了多少）。

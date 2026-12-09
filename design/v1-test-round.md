@@ -5,8 +5,8 @@
 > 基线（HEAD `50f2ec7`）：Release + Debug、`--selftest-v1` 165、`--check-fixtures` 46、
 > `--editor-selftest` 64、`--editor-shot` 全绿。
 
-本轮结束后：`--selftest-v1` **173**（新增 13b/13c/13d/13e/14b/14c，共 8 项，
-合并计 173），46 夹具 / 64 编辑器自检 / `--editor-shot` 全绿。
+本轮结束后：`--selftest-v1` **177**（新增 13b/13c/13d/13e/13f/14b/14c/18b，共 12 项，
+165 + 12 = 177），46 夹具 / 64 编辑器自检 / `--editor-shot` 全绿。
 
 记账规则：**先复现、再记账、验收后才改**。下面「已修」每一条都有
 可复现的输入与修后证据；「未修」是已经复现、但需要先定语义或会改面子的账。
@@ -30,6 +30,9 @@
 | F11 | `line` 上的 `stack.clip` link 放行、求值层静默不裁子节点（没有面积） | §10：载体是 rect / ellipse / path；group 已有同款错误 | link 新诊断；`--check` 对复现场景 exit 1 |
 | F12 | `text` 的 `.value.t` / `.value.frame` / `.value.fps` 不报错，内置槽静默优先 | 附录 B·B3：「内置 `{t}` `{frame}` `{fps}` 优先，`.value.t` 报错」 | link 新诊断；`--check` 对复现场景 exit 1 |
 | F13 | `.point` 没登记 `§5.2` 的值类型，`.point = 5` 只到求值期才报 | §9.3：`.point` 的值是向量（i / u 在求值期绑定） | `v1_types` 补 `point → Vector`；`--check` 现在报「属性 .point 要向量」 |
+| F14 | 非均匀 `scale` + `rot` 的顺序：旧代码 `R*S` 把旋转后的矩形剪切成平行四边形 | §10 旧措辞有两种读法；旧文档明确「先缩放 → 再旋转」 | 改成 `S*R*T`，§10 同步改成 `scale → rotate → translate`；`--selftest-v1`「scale→rotate」 |
+| F15 | rect / ellipse 的 `paint.dash` / `dashOffset` / `cap` / `join` 只在 link 接受，求值层按实线画 | §9.2 / A4 / README 都说支持 | 实线 join 走原生几何 + stroke style；虚线把 rect/ellipse 轮廓转成折线后复用 `splitDashes`；自检「rect 虚线」「ellipse 虚线」「rect join」 |
+| F16 | `--still` / 出片 / 联系表对求值 fatal 仍返回 0；README 说 `--check` 会跑第 0 帧求值 | 测试守门人不能把「场景有致命错误」当成功 | `--still` / 出片 / 联系表改为返回 1；README 改正为「`--check` 只解析 + 链接」 |
 
 ### 复现片段（修前）
 
@@ -76,36 +79,19 @@ text t { .place.at=(20,20) .place.size=(300,280) .type.fontSize=60
 
 ---
 
-## 二、已验证、未修（需要先定语义或会改面子）
+## 二、已复现的账（修过的标「已修」，其余未修）
 
-### O1（高）非均匀 `place.scale` + `place.rot` 的合成顺序会产生剪切
+### O1（已修，见 F14）非均匀 `place.scale` + `place.rot` 的合成顺序
 
-`local = R(pivot) * S(pivot) * T(at-pivot)`（行向量，「先左后右」）的实际效果是
-**先旋转、再沿世界轴缩放**。`rect 100×100、rot=45°、scale=(2,1)` 得到的是菱形
-（局部 x/y 轴不再垂直），不是「旋转后的 200×100 矩形」。
+本轮按「局部缩放」收口：`local = S(pivot) * R(pivot) * T(at-pivot)`，§10 改成
+`scale → rotate → translate`。仓库里没有 `rot + scale` 内容，`scale` / `rot` 单独用时
+画面不变；只有两者同时出现且 scale 非均匀时才会变。自检「scale→rotate」钉住矩阵。
 
-- v1 §10 原句是 `rotate → scale → translate`，按字面读与代码一致；
-- 但旧文档 `docs/language-syntax.md` 明确写「先缩放 → 再旋转 → 最后平移到 at」，
-  旧 `scene_eval.cpp` 的注释也说「顺序是缩放 → 旋转 → 平移」（代码实际也反了）；
-- A2 的「非均匀 scale 拉椭圆」和一般作者直觉都更像**局部缩放**（先 scale 后 rotate）。
+### O2（已修，见 F15）rect / ellipse 的 `paint.dash` / `dashOffset` / `cap` / `join`
 
-**结论**：语言层需要拍板。若定「局部缩放」，改
-`local = S(pivot) * R(pivot) * T(...)` 并同步 §10 的措辞；若定「世界轴缩放」，
-在 §10 写清楚「非均匀 scale 会把旋转后的形状剪切成平行四边形」。
-目前**没有改**，避免悄悄改变已有一切 `rot + scale` 内容的画面。
-
-### O2（中高）rect / ellipse 的 `paint.dash` / `dashOffset` / `cap` / `join` 是「链接接受、求值层未实现」
-
-- §9.2 的 rect / ellipse 行包含这四个词；A4 说 dash 作用于**所有描边**；
-- link 的 `strokeCore` 也把它们收给了 rect / ellipse；
-- 求值层 `isHandledAttr(rect/ellipse)` 没有这四个词 → 渲染时打印
-  「提示：属性 .paint.dash 在求值层还没实现」，然后**按实线画**；
-- 实测 `rect` 的 `dash=(20,10)` 与不写 dash 像素完全相同；`join=round` 与
-  `miter` 也逐字节相同（`DrawRectangle` 不接 stroke style）。
-
-这不是「静默」，但支持表（`scenes\README.md`）和 A4 都说已支持。
-**要么实现**（按 A4 的起点约定：rect 左上顺时针、ellipse 最右点顺时针；
-求值层拆段最稳），**要么把支持表改回「未实现」**。本轮没动，避免在测试轮补功能。
+本轮按 A4/§9.2 实现：实线的 `join` 用原生几何 + stroke style；虚线的轮廓转成折线
+（rect 起点在上边左端，圆角计入弧长；ellipse 起点在最右点）后复用 `splitDashes`。
+`scenes\README.md` 的「dash 作用于所有描边」从此成立。
 
 ### O3（中）`type.fontSize` 的小数被取整
 
@@ -174,24 +160,17 @@ path p { .points = [ (0,0), (100,0), (100,100) ]
 只写被测属性、不写 size/color），所以本轮**没有**加；要加的话得同批给那些用例
 补成合法场景，否则精确诊断计数会全红。
 
-### O9（中，工具）`--check` 不跑第 0 帧求值；`--still` / 出片对求值 fatal 返回 0
+### O9（已修，见 F16）`--check` 的措辞；`--still` / 出片 / 联系表的退出码
 
-- 项目 README 写「`--check` 会跑完解析 + 链接 + 第 0 帧求值」，`commands.cpp`
-  在 `checkOnly` 分支直接 `return 0`，**没有 evaluateFrame**；
-- `--still` / `--frames` 调 `evaluateFrame` 但不看返回值，求值 fatal 只打印，命令仍返回 0。
-
-复现：`gradient = linear` 但没有 `paint.color2`：
-`--check` 输出「错误 0、未实现 0」并 exit 0；`--still` 打印
-「选了渐变却没给 paint.color2」后仍 exit 0、照常写图。
-
-`--check` 不跑 eval 的一个现实原因：没有 `TextMetrics`，省略 `place.size` 的文字
-会必然报错（B4·3 说 `--check` 只有估算）。要么改 README 措辞，要么让 `--check`
-带一个「文字量宽失败不算错」的宽松模式。本轮只记账。
+- README 改成「`--check` 只解析 + 链接；要扫求值期错误用 `--check-frames`」；
+- `--still` / `--frames` / `--png-seq` / `--filmstrip` 对求值 fatal 返回 1（图/片仍照常写出，
+  方便看现场）；`--check-frames` 本来就是 1。
+- 复现：`gradient = linear` 缺 `paint.color2`，`--still` 现在 exit 1，合法场景仍 exit 0。
 
 ### O12（低）`text` / `line` 的多数属性在 `len` / `head` 之外还有「文档与实现分层」问题
 
-见 O5；另外 `--check` 不跑 eval（O9）让 O8 / O11 这类问题在「第一道闸」漏过去。
-这两条一起看：**link 的静态检查面**和**支持表**需要一次对账。
+见 O5；另外 O8 这类「静态可判的缺属性」仍只在求值期报。**link 的静态检查面**和
+**支持表**需要一次对账。
 
 ### O13（待定）`text` 有 `place.size` 时 `pivot` 默认仍是 (0,0)
 
@@ -246,11 +225,11 @@ A2 没有定义域条款；要补的话应在求值层报 `§7.4` 的定义域�
 
 ---
 
-## 四、下一轮建议顺序
+## 四、后续建议（O1 / O2 / O9 已做）
 
-1. **O1**（变换顺序）先拍板——这是唯一一处会整体改变 `scale+rot` 画面的语义账。
-2. **O2**（rect/ellipse dash/join）决定「实现」还是「支持表降级」。
-3. **O9/O8**（`--check` 求值 + `--still` 退出码 + 缺属性 link 检查）是测试工具链的
-   守门人，修完后 O8 / O11 / 模板槽缺失才可能在第一道闸被拦住。
-4. **O3/O4**（字号小数 / 行距 max）需要动 `TextMetrics` 与格式缓存，建议合在一起做。
-5. **O5/O12** 是零散的语义/诊断收口，适合和上面的 link 检查同批。
+1. **O8 + O12**（link 静态检查面）：缺 color / size / text-format / points 的场景
+   现在要等求值期；补 link 时要同批给 `--selftest-v1` 的最小用例补合法属性。
+2. **O3/O4**（字号小数 / 行距 max）需要动 `TextMetrics` 与格式缓存，建议合在一起做。
+3. **O5**（`len/head` 作用域）建议把规格收窄成 `paint.*`，link 给明确错误。
+4. **O6/O7/O13**（clip progress、渐变 bbox、text pivot）先把期望写进文档，等实际用法。
+5. **O15/O16/O17/O18** 是优化与定义域诊断，不急。

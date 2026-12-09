@@ -127,7 +127,9 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe scenes\hello.mfscene --still 1.2 -o hello.png
 ```
 
-`--check` 会跑完解析 + 链接 + 第 0 帧求值，**不开 D2D、不写文件**，改语法时用它最快。
+`--check` 会跑完解析 + 链接，**不开 D2D、不写文件**，改语法时用它最快。
+（它**不求值**：没有渲染器就没有文字度量，省略 `place.size` 的文字必然量不了宽；
+要扫求值期的定义域错误用 `--check-frames`。）
 场景文件的自动时长 = 所有轨道最晚的结束时间，所以 `--frames` 可以不给。
 
 `--scrub-check <n>` 是**「进度条能随便拖」的守门人**：挑 n 帧均匀撒满时间轴，

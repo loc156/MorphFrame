@@ -354,12 +354,15 @@ int runV1(const Options& opt, const Theme& theme) {
 
         const long long total = static_cast<long long>(std::llround(prepared.duration * opt.fps));
         PixelBuffer tile;
+        bool evalFailed = false;
         for (int i = 0; i < n; ++i) {
             const long long frame = (n == 1 || total <= 1) ? 0 : (total - 1) * i / (n - 1);
             DrawList list;
             v1::EvalReport report;
-            v1::evaluateFrame(prepared, host, &metrics, static_cast<double>(frame) / opt.fps, frame,
-                              opt.fps, list, report);
+            if (!v1::evaluateFrame(prepared, host, &metrics, static_cast<double>(frame) / opt.fps,
+                                   frame, opt.fps, list, report)) {
+                evalFailed = true;
+            }
             if (i == 0) printEvalIssues(report, opt.sceneFile, source);
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, width, height, theme,
                                tile, error, opt.software)) {
@@ -394,7 +397,7 @@ int runV1(const Options& opt, const Theme& theme) {
         }
         std::printf("v1 联系表：%d 帧 · %d x %d · 每格 %d x %d（帧 0 … %lld）→ %s\n", n,
                     sheet.width, sheet.height, tileW, tileH, total - 1, outPath.c_str());
-        return 0;
+        return evalFailed ? 1 : 0;
     }
 
     // ---- 沿时间轴求值 N 帧，只报运行期错误（--check-frames）----
@@ -521,6 +524,7 @@ int runV1(const Options& opt, const Theme& theme) {
         const int renderH = height * ssaa;
         const auto start = Clock::now();
         PixelBuffer buffer;
+        bool evalFailed = false;
 
         Mp4Writer mp4;
         if (videoMode) {
@@ -543,8 +547,10 @@ int runV1(const Options& opt, const Theme& theme) {
         for (long long f = 0; f < frames; ++f) {
             DrawList list;
             v1::EvalReport report;
-            v1::evaluateFrame(prepared, host, &metrics, static_cast<double>(f) / opt.fps, f, opt.fps,
-                              list, report);
+            if (!v1::evaluateFrame(prepared, host, &metrics, static_cast<double>(f) / opt.fps, f,
+                                   opt.fps, list, report)) {
+                evalFailed = true;
+            }
             // 几千帧里的同一处错误只报一次（否则终端会被刷爆）
             if (f == 0) printEvalIssues(report, opt.sceneFile, source);
 
@@ -581,7 +587,7 @@ int runV1(const Options& opt, const Theme& theme) {
         std::printf("v1 出片：%lld 帧 / %dx%d / %.0f fps → %s（%.1f ms/帧）\n", frames, width, height,
                     opt.fps, (videoMode ? opt.out : opt.pngSeqDir).c_str(),
                     seconds * 1000.0 / static_cast<double>(frames));
-        return 0;
+        return evalFailed ? 1 : 0;
     }
 
     // ---- 出图（默认）----
@@ -594,7 +600,8 @@ int runV1(const Options& opt, const Theme& theme) {
     DrawList list;
     v1::EvalStats stats;
     v1::EvalReport report;
-    v1::evaluateFrame(prepared, host, &metrics, t, frame, opt.fps, list, report, &stats);
+    const bool evalOk =
+        v1::evaluateFrame(prepared, host, &metrics, t, frame, opt.fps, list, report, &stats);
     printEvalIssues(report, opt.sceneFile, source);
 
     const std::string outPath = opt.out.empty() ? std::string("out.png") : opt.out;
@@ -613,7 +620,7 @@ int runV1(const Options& opt, const Theme& theme) {
     }
     std::printf("v1 出图：t=%.3fs（第 %lld 帧）· 访问 %d 个节点 · %d 条指令 → %s\n", t, frame,
                 stats.nodesVisited, stats.commands, outPath.c_str());
-    return 0;
+    return evalOk ? 0 : 1;
 }
 
 }  // namespace

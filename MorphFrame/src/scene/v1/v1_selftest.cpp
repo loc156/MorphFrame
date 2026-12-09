@@ -537,6 +537,35 @@ void checkSceneEvalSection() {
         }
     }
 
+    // 2b) 非均匀 scale 必须先缩放、再旋转（§10）。R*S 会把 100x100 的矩形
+    //     剪切成菱形：x 轴 (1.414,0.707)、y 轴 (-1.414,0.707)；S*R 才是
+    //     x 轴 (1.414,1.414)、y 轴 (-0.707,0.707)。
+    {
+        const char* src =
+            "rect a {\n .place.at = (150, 150)\n .place.size = (100, 100)\n"
+            " .place.pivot = (50, 50)\n .place.rot = 0.7853981634\n"
+            " .place.scale = (2, 1)\n .paint.color = accent\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 1) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "scale→rotate", err.c_str());
+        } else {
+            const Mat3x2& m = cmds[0].xform;
+            const ::mf::Vec2 pivot = m.apply(::mf::Vec2{50, 50});
+            if (!near(m.m11, 1.41421356, 1e-3) || !near(m.m12, 1.41421356, 1e-3) ||
+                !near(m.m21, -0.70710678, 1e-3) || !near(m.m22, 0.70710678, 1e-3) ||
+                !near(pivot.x, 150, 1e-3) || !near(pivot.y, 150, 1e-3)) {
+                ++gFailures;
+                std::printf("  FAIL %-24s 矩阵 (%.3f,%.3f; %.3f,%.3f)，pivot→(%.1f,%.1f)\n",
+                            "scale→rotate", m.m11, m.m12, m.m21, m.m22, pivot.x, pivot.y);
+            } else {
+                std::printf("  PASS %-24s 先缩放再旋转，pivot 仍落在 at\n", "scale→rotate");
+            }
+        }
+    }
+
     // 3) alpha 表插值 + 沿树相乘
     {
         const char* src =
@@ -1037,6 +1066,59 @@ void checkSceneEvalSection() {
                         static_cast<int>(cmds.size()));
         } else {
             std::printf("  PASS %-24s 100 长拆成 5 段 10+10\n", "path 虚线");
+        }
+    }
+
+    // 18b) rect / ellipse 的虚线（§9.2 / A4）：实线仍走原生形状，虚线把轮廓
+    //      变成折线沿弧长拆段。填充必须先单独画一整块，不能被虚线吞掉。
+    {
+        const char* src =
+            "rect a {\n .place.size = (100, 100)\n .paint.color = accent\n"
+            " .paint.stroke = fg\n .paint.width = 2\n .paint.dash = (10, 10)\n}\n";
+        std::vector<Cmd> cmds;
+        std::string err;
+        ++gCases;
+        if (!evalSceneSource(src, 0.0, cmds, err) || cmds.size() != 21) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 期望 1 填充 + 20 段，得到 %d（%s）\n", "rect 虚线",
+                        static_cast<int>(cmds.size()), err.c_str());
+        } else if (cmds[0].kind != CmdKind::Rect || !cmds[0].hasFill || cmds[0].hasStroke ||
+                   cmds[1].kind != CmdKind::Path || cmds[1].hasFill || !cmds[1].hasStroke ||
+                   !near(cmds[1].points.front().x, 0, 1e-3) ||
+                   !near(cmds[1].points.front().y, 0, 1e-3)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 第一条该是整块填充，第二条从左上角起\n", "rect 虚线");
+        } else {
+            std::printf("  PASS %-24s 1 条填充 + 20 段虚线，起点左上角\n", "rect 虚线");
+        }
+
+        const char* ell =
+            "ellipse e {\n .place.size = (100, 50)\n .paint.stroke = fg\n"
+            " .paint.width = 2\n .paint.dash = (10, 10)\n}\n";
+        ++gCases;
+        if (!evalSceneSource(ell, 0.0, cmds, err) || cmds.empty() ||
+            cmds[0].kind != CmdKind::Path || !cmds[0].hasStroke || cmds[0].hasFill) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "ellipse 虚线", err.c_str());
+        } else if (!near(cmds[0].points.front().x, 100, 1e-2) ||
+                   !near(cmds[0].points.front().y, 25, 1e-2)) {
+            ++gFailures;
+            std::printf("  FAIL %-24s 起点期望最右点 (100,25)，得到 (%.2f,%.2f)\n",
+                        "ellipse 虚线", cmds[0].points.front().x, cmds[0].points.front().y);
+        } else {
+            std::printf("  PASS %-24s 起点最右点，按顺时针拆段\n", "ellipse 虚线");
+        }
+
+        const char* join =
+            "rect r {\n .place.size = (50, 50)\n .paint.stroke = fg\n .paint.width = 4\n"
+            " .paint.join = round\n}\n";
+        ++gCases;
+        if (!evalSceneSource(join, 0.0, cmds, err) || cmds.size() != 1 ||
+            cmds[0].kind != CmdKind::Rect || cmds[0].join != 1 || !cmds[0].hasStroke) {
+            ++gFailures;
+            std::printf("  FAIL %-24s（%s）\n", "rect join", err.c_str());
+        } else {
+            std::printf("  PASS %-24s 实线 join=round 传到指令里\n", "rect join");
         }
     }
 

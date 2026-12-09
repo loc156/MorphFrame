@@ -100,8 +100,64 @@ bool buildPath(std::vector<Vec2> points, bool closed, bool smooth, double tensio
     return true;
 }
 
-PathGeom trimByProgress(const PathGeom& g, double progress) {
-    if (!(progress > 0.0)) return PathGeom{};  // <= 0（含 NaN）→ 什么都不画
+PathGeom rectOutline(Vec2 size, double radius) {
+    PathGeom g;
+    g.closed = true;
+    const double w = size.x;
+    const double h = size.y;
+    if (!(w > 0.0) || !(h > 0.0)) return g;
+
+    const double r = std::clamp(radius, 0.0, std::min(w, h) * 0.5);
+    if (r <= 0.0) {
+        // 圆角为 0 时就是最朴素的四个角；起点在左上角，顺时针。
+        g.pts = {Vec2{0.0, 0.0}, Vec2{w, 0.0}, Vec2{w, h}, Vec2{0.0, h}};
+        g.length = pathLength(g.pts, true);
+        return g;
+    }
+
+    // 每段圆角切几刀；圆角计入弧长（A4），所以细分太粗会让 dash 长度算歪。
+    const int steps = std::max(4, std::min(16, static_cast<int>(std::ceil(r * 0.5))));
+    auto arc = [&](Vec2 center, double a0, double a1) {
+        for (int k = 1; k <= steps; ++k) {
+            const double a = a0 + (a1 - a0) * static_cast<double>(k) / steps;
+            g.pts.push_back(Vec2{center.x + r * std::cos(a), center.y + r * std::sin(a)});
+        }
+    };
+
+    // 起点：上边的左端（圆角时是 (r,0)；A4 的「左上角起」在圆角下的推广）。
+    g.pts.push_back(Vec2{r, 0.0});
+    g.pts.push_back(Vec2{w - r, 0.0});
+    arc(Vec2{w - r, r}, -kPi * 0.5, 0.0);          // 右上角 → (w,r)
+    g.pts.push_back(Vec2{w, h - r});
+    arc(Vec2{w - r, h - r}, 0.0, kPi * 0.5);       // 右下角 → (w-r,h)
+    g.pts.push_back(Vec2{r, h});
+    arc(Vec2{r, h - r}, kPi * 0.5, kPi);           // 左下角 → (0,h-r)
+    g.pts.push_back(Vec2{0.0, r});
+    arc(Vec2{r, r}, kPi, kPi * 1.5);               // 左上角 → (r,0)，闭合回起点
+    g.length = pathLength(g.pts, true);
+    return g;
+}
+
+PathGeom ellipseOutline(Vec2 size) {
+    PathGeom g;
+    g.closed = true;
+    const double rx = size.x * 0.5;
+    const double ry = size.y * 0.5;
+    if (!(rx > 0.0) || !(ry > 0.0)) return g;
+
+    // A4：ellipse 从最右点起**顺时针**。参数角增大在 y 向下时就是顺时针。
+    const int steps =
+        std::clamp(static_cast<int>(std::ceil((rx + ry) * 0.25)), 48, 256);
+    g.pts.reserve(static_cast<std::size_t>(steps));
+    for (int k = 0; k < steps; ++k) {
+        const double a = 2.0 * kPi * static_cast<double>(k) / steps;
+        g.pts.push_back(Vec2{rx + rx * std::cos(a), ry + ry * std::sin(a)});
+    }
+    g.length = pathLength(g.pts, true);
+    return g;
+}
+
+PathGeom trimByProgress(const PathGeom& g, double progress) {    if (!(progress > 0.0)) return PathGeom{};  // <= 0（含 NaN）→ 什么都不画
     if (progress >= 1.0) return g;
 
     const double target = g.length * progress;
