@@ -107,3 +107,9 @@ powershell -ExecutionPolicy Bypass -File tools\package.ps1
 
 MIT License，见根目录 `LICENSE`（Copyright (c) 2026 MorphFrame contributors）。
 分发时保留 `LICENSE` 和版权声明即可。
+
+## 8. 第三方组件
+
+发布物没有随包分发第三方源码、库或字体。Direct2D / DirectWrite / Media Foundation
+和 Windows SDK 是 Windows 系统组件；`math` 的 Cambria Math 也来自系统字体。
+如果以后引入第三方代码，需要单独补 `THIRD_PARTY_NOTICES` 并保留其许可证。
