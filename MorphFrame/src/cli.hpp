@@ -35,6 +35,9 @@ struct Options {
     int repeat = 1;
     bool software = false;
 
+    // 帧节奏样张：走内置演示，不读场景文件。见 commands.cpp 的 renderPacingCard()。
+    bool framePacing = false;
+
     // 视频 / 序列
     long long frames = -1;  // -1 = 默认 fps*2
     int bitrate = 0;        // 0 = 自动

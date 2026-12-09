@@ -238,6 +238,9 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
                 error = "--fps 要在 (0, 1000] 之间";
                 return false;
             }
+        } else if (a == "--frame-pacing") {
+            // 帧节奏样张：见 commands.cpp 的 renderPacingCard()。
+            opt.framePacing = true;
         } else if (a == "--size") {
             if (!needValue(i, args, "--size", error)) return false;
             int w = 0;
@@ -394,31 +397,32 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         error = "--grain / --vignette / --glow 的范围是 0..1";
         return false;
     }
-    if (opt.checkOnly && opt.sceneFile.empty()) {
+    if (opt.checkOnly && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--check 要配合 --scene-file 用（它查的是场景文件，不是内置场景）";
         return false;
     }
-    if (opt.ast && opt.sceneFile.empty()) {
+    if (opt.ast && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--ast 要配合 --scene-file 用（它解析的是场景文件，不是内置场景）";
         return false;
     }
-    if (opt.link && opt.sceneFile.empty()) {
+    if (opt.link && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--link 要配合 --scene-file 用（它链接的是场景文件，不是内置场景）";
         return false;
     }
-    if (opt.play && opt.sceneFile.empty()) {
+    if (opt.play && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--play 要配合 --scene-file 用（预览窗口看的是场景文件）";
         return false;
     }
-    if ((!opt.setKey.empty() || !opt.setValueTarget.empty()) && opt.sceneFile.empty()) {
+    if ((!opt.setKey.empty() || !opt.setValueTarget.empty()) && opt.sceneFile.empty() &&
+        !opt.framePacing) {
         error = "--set-key / --set-value 要配合 --scene-file 用（它们改的是场景文件）";
         return false;
     }
-    if ((opt.edit || !opt.editorShot.empty()) && opt.sceneFile.empty()) {
+    if ((opt.edit || !opt.editorShot.empty()) && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--edit / --editor-shot 要配合 --scene-file 用（编辑器看的是场景文件）";
         return false;
     }
-    if (!opt.sceneFile.empty() && !isExistingFile(opt.sceneFile)) {
+    if (!opt.framePacing && !opt.sceneFile.empty() && !isExistingFile(opt.sceneFile)) {
         error = "找不到场景文件「" + opt.sceneFile + "」";
         return false;
     }

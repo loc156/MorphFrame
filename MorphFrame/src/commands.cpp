@@ -29,6 +29,7 @@
 #include "commands.hpp"
 #include "editor.hpp"
 #include "export_mf.hpp"
+#include "frame_pacing.hpp"
 #include "player.hpp"
 #include "render/dc_canvas.hpp"
 #include "render/draw_list.hpp"
@@ -270,29 +271,24 @@ int runCheckFixtures(const Options& opt, const Theme& theme) {
 // ---------------------------------------------------------------------------
 // v1：场景的全部模式
 // ---------------------------------------------------------------------------
-int runV1(const Options& opt, const Theme& theme) {
-    std::string source;
+int runV1Source(const Options& opt, const Theme& theme, std::string source,
+                std::string displayPath) {
     std::string error;
-    if (!v1::loadSceneSource(opt.sceneFile, source, error)) {
-        std::printf("%s\n", error.c_str());
-        return 1;
-    }
-
     v1::Scene scene;
     v1::ParseError parseError;
     const bool parsed = v1::parseScene(source, scene, parseError);
     if (opt.ast) {
         if (!parsed) {
-            std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, parseError.line,
+            std::printf("%s", v1::formatDiagnostic(displayPath, source, parseError.line,
                                                    parseError.col, "错误：" + parseError.message)
                                   .c_str());
             return 1;
         }
-        std::printf("%s", v1::dumpScene(scene, opt.sceneFile).c_str());
+        std::printf("%s", v1::dumpScene(scene, displayPath).c_str());
         return 0;
     }
     if (!parsed) {
-        std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, parseError.line,
+        std::printf("%s", v1::formatDiagnostic(displayPath, source, parseError.line,
                                                parseError.col, "错误：" + parseError.message)
                               .c_str());
         return 1;
@@ -300,13 +296,13 @@ int runV1(const Options& opt, const Theme& theme) {
 
     v1::LinkResult link;
     const bool linkOk = v1::linkScene(scene, link);
-    std::printf("%s", v1::formatLinkReport(link, opt.sceneFile, &source).c_str());
+    std::printf("%s", v1::formatLinkReport(link, displayPath, &source).c_str());
     if (!linkOk) return 1;
 
     v1::PreparedScene prepared;
     v1::EvalReport prepareReport;
     v1::prepareScene(scene, prepared, prepareReport);
-    printEvalIssues(prepareReport, opt.sceneFile, source);
+    printEvalIssues(prepareReport, displayPath, source);
     if (prepareReport.fatalCount() > 0) return 1;
 
     const int width = std::max(1, static_cast<int>(std::lround(prepared.canvasW)));
@@ -363,7 +359,7 @@ int runV1(const Options& opt, const Theme& theme) {
                                    frame, opt.fps, list, report)) {
                 evalFailed = true;
             }
-            if (i == 0) printEvalIssues(report, opt.sceneFile, source);
+            if (i == 0) printEvalIssues(report, displayPath, source);
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, width, height, theme,
                                tile, error, opt.software)) {
                 std::printf("错误：第 %lld 帧渲染失败：%s\n", frame, error.c_str());
@@ -457,7 +453,7 @@ int runV1(const Options& opt, const Theme& theme) {
             return 0;
         }
         for (const Found& item : found) {
-            std::printf("%s:%d:%d：%s：第 %lld 帧首次出现：%s\n", opt.sceneFile.c_str(), item.line,
+            std::printf("%s:%d:%d：%s：第 %lld 帧首次出现：%s\n", displayPath.c_str(), item.line,
                         item.col, item.fatal ? "错误" : "定义域错误", item.firstFrame,
                         item.message.c_str());
         }
@@ -552,7 +548,7 @@ int runV1(const Options& opt, const Theme& theme) {
                 evalFailed = true;
             }
             // 几千帧里的同一处错误只报一次（否则终端会被刷爆）
-            if (f == 0) printEvalIssues(report, opt.sceneFile, source);
+            if (f == 0) printEvalIssues(report, displayPath, source);
 
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, renderW, renderH, theme,
                                buffer, error, opt.software)) {
@@ -602,7 +598,7 @@ int runV1(const Options& opt, const Theme& theme) {
     v1::EvalReport report;
     const bool evalOk =
         v1::evaluateFrame(prepared, host, &metrics, t, frame, opt.fps, list, report, &stats);
-    printEvalIssues(report, opt.sceneFile, source);
+    printEvalIssues(report, displayPath, source);
 
     const std::string outPath = opt.out.empty() ? std::string("out.png") : opt.out;
     const int ssaa = std::max(1, opt.ssaa);
@@ -623,6 +619,34 @@ int runV1(const Options& opt, const Theme& theme) {
     return evalOk ? 0 : 1;
 }
 
+int runV1(const Options& opt, const Theme& theme) {
+    std::string source;
+    std::string error;
+    if (!v1::loadSceneSource(opt.sceneFile, source, error)) {
+        std::printf("%s\n", error.c_str());
+        return 1;
+    }
+    return runV1Source(opt, theme, std::move(source), opt.sceneFile);
+}
+
+// 帧节奏样张：用内置场景走同一条 v1 管线。
+// 单独跑时默认渲染整段样张（pacing.mp4）；给 PNG 又没给时间点时选 5.0s。
+int renderPacingCard(const Options& opt, const Theme& theme) {
+    Options o = opt;
+    const bool diagnostic =
+        o.ast || o.link || o.checkOnly || o.scrubCheck > 0 || o.checkFrames > 0;
+    if (!diagnostic) {
+        if (o.out.empty() && o.pngSeqDir.empty() && o.filmstrip <= 0) {
+            o.out = (o.haveStill || o.haveFrame) ? "pacing.png" : "pacing.mp4";
+        }
+        if (endsWithNoCase(o.out, ".png") && !o.haveStill && !o.haveFrame) {
+            o.haveStill = true;
+            o.still = 5.0;
+        }
+    }
+    return runV1Source(o, theme, std::string(kPacingCard), "<frame-pacing>");
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -640,6 +664,27 @@ int execute(const Options& opt) {
     if (opt.grain >= 0.0f) theme.grain = opt.grain;
     if (opt.vignette >= 0.0f) theme.vignette = opt.vignette;
     if (opt.glow >= 0.0f) theme.glow = opt.glow;
+
+    // 帧节奏样张：内置演示，只渲染，不读场景文件、不开窗。
+    if (opt.framePacing) {
+        if (opt.play) {
+            std::printf("帧节奏样张只支持渲染（不能和 --play 一起用）\n");
+            return 1;
+        }
+        if (opt.edit || !opt.editorShot.empty() || opt.editorSelfTest) {
+            std::printf("帧节奏样张只支持渲染（不能和编辑器一起用）\n");
+            return 1;
+        }
+        if (!opt.setKey.empty() || !opt.setValueTarget.empty()) {
+            std::printf("帧节奏样张只支持渲染（不能和 --set-key / --set-value 一起用）\n");
+            return 1;
+        }
+        if (opt.selftestV1 || opt.checkFixtures) {
+            std::printf("帧节奏样张只支持渲染（不能和自检命令一起用）\n");
+            return 1;
+        }
+        return renderPacingCard(opt, theme);
+    }
 
     // 播放器：**自己**读场景，读失败也开窗（画面里显示那条中文错误，改完按 R 重试）。
     if (opt.play) {
