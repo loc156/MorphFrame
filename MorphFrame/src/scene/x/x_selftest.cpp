@@ -13,6 +13,7 @@
 #include "scene/x/x_selftest.hpp"
 
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -159,8 +160,45 @@ void expectEvalOrigin() {
     fail("repeat 求值注记", "求值诊断里没有轮次注记");
 }
 
-void expectInheritOverride() {
-    const std::string src =
+void collectNodeNames(const v1::Node& n, std::set<std::string>& out) {
+    if (!n.name.empty()) out.insert(n.name);
+    for (const v1::NodePtr& c : n.children) {
+        if (c) collectNodeNames(*c, out);
+    }
+}
+
+void expectStructural(const char* name, const std::string& src, int expectNodes,
+                      const std::vector<std::string>& expectNames) {
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail(name, "解析/脱糖失败：" + error);
+        return;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(r.scene, link)) {
+        fail(name, "链接失败");
+        return;
+    }
+    std::set<std::string> names;
+    for (const v1::NodePtr& n : r.scene.nodes) collectNodeNames(*n, names);
+    if (static_cast<int>(r.scene.countNodes()) != expectNodes) {
+        fail(name, "节点数 " + std::to_string(r.scene.countNodes()) + "，期望 " +
+                       std::to_string(expectNodes));
+        return;
+    }
+    std::set<std::string> want(expectNames.begin(), expectNames.end());
+    if (names != want) {
+        std::string got;
+        for (const std::string& s : names) got += s + " ";
+        fail(name, "名字集合不对：" + got);
+        return;
+    }
+    pass(name);
+}
+
+void expectInheritOverride() {    const std::string src =
         "template panel rect (w = 100, h = 50, c = bgAlt) {\n"
         "  .place.size = (w, h)\n"
         "  .paint.color = c\n"
@@ -452,10 +490,6 @@ int runSelfTestX() {
     expectError("template 参数遮蔽",
                 "template panel rect (t = 1) { .place.size = (t, 10) .paint.color = fg }\n",
                 "内置");
-    expectError("template 体子节点",
-                "template panel rect { text t { .place.at = (0, 0) .text = \"x\" "
-                ".paint.color = fg } }\n",
-                "只收属性");
     expectError("inherit 缺名字",
                 "template panel rect (w = 1) { .place.size = (w, 10) .paint.color = fg }\n"
                 "inherit panel { }\n",
@@ -492,6 +526,71 @@ int runSelfTestX() {
              "  inherit inner child (20) { .place.at = (10, 10) }\n"
              "}\n",
              2);
+    expectStructural("template 结构",
+                     "template card rect (w = 100, h = 60) {\n"
+                     "  .place.size = (w, h)\n"
+                     "  .paint.color = fg\n"
+                     "  text title { .place.at = (w / 2, 10) .type.fontSize = 12 "
+                     ".text = \"x\" .paint.color = fg }\n"
+                     "}\n"
+                     "inherit card back { .place.at = (0, 0) }\n",
+                     2, {"back", "back_title"});
+    expectStructural("template 结构 repeat",
+                     "template card rect (w = 100, h = 60) {\n"
+                     "  .place.size = (w, h)\n"
+                     "  .paint.color = fg\n"
+                     "  text title { .place.at = (w / 2, 10) .type.fontSize = 12 "
+                     ".text = \"x\" .paint.color = fg }\n"
+                     "}\n"
+                     "repeat 2 as i {\n"
+                     "  inherit card card$i { .place.at = (i * 10, 0) }\n"
+                     "}\n",
+                     4, {"card0", "card0_title", "card1", "card1_title"});
+    expectStructural("template 结构 nested",
+                     "template outer group {\n"
+                     "  .place.at = (0, 0)\n"
+                     "  group badge {\n"
+                     "    .place.at = (0, 0)\n"
+                     "    ellipse dot { .place.at = (0, 0) .place.size = (10, 10) "
+                     ".paint.color = fg }\n"
+                     "  }\n"
+                     "}\n"
+                     "inherit outer root { }\n",
+                     3, {"root", "root_badge", "root_badge_dot"});
+    expectError("template 结构缺名",
+                "template card rect {\n"
+                "  .place.size = (10, 10)\n"
+                "  .paint.color = fg\n"
+                "  text { .place.at = (0, 0) .text = \"x\" .paint.color = fg }\n"
+                "}\n"
+                "inherit card back { .place.at = (0, 0) }\n",
+                "必须有名字");
+    expectError("template 体 x 语句",
+                "template card rect {\n"
+                "  .place.size = (10, 10)\n"
+                "  .paint.color = fg\n"
+                "  repeat 2 as i { rect r$i { .place.size = (1, 1) .paint.color = fg } }\n"
+                "}\n",
+                "x 语句");
+    expectError("template 体 global",
+                "template card rect {\n"
+                "  .place.size = (10, 10)\n"
+                "  .paint.color = fg\n"
+                "  global { .canvas = (100, 100) }\n"
+                "}\n"
+                "inherit card back { .place.at = (0, 0) }\n",
+                "不能有 global");
+    expectError("template 结构撞名",
+                "template card rect {\n"
+                "  .place.size = (10, 10)\n"
+                "  .paint.color = fg\n"
+                "  text title { .place.at = (0, 0) .text = \"x\" .paint.color = fg }\n"
+                "}\n"
+                "inherit card back {\n"
+                "  .place.at = (0, 0)\n"
+                "  text back_title { .place.at = (0, 0) .text = \"y\" .paint.color = fg }\n"
+                "}\n",
+                "重复");
     expectInheritOverride();
 
     expectFmtIdempotent();

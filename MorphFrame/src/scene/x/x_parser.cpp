@@ -104,8 +104,8 @@ private:
     }
 
     bool parseTopStmt(StmtPtr& out);
-    bool parseNode(StmtPtr& out, bool insideRepeat);
-    bool parseNodeBody(Stmt& node, bool insideRepeat);
+    bool parseNode(StmtPtr& out, bool insideRepeat, bool plainOnly = false);
+    bool parseNodeBody(Stmt& node, bool insideRepeat, bool plainOnly = false);
     bool parseRepeat(StmtPtr& out);
     bool parseRepeatBody(Stmt& out);
     bool parseLet(StmtPtr& out, bool local);
@@ -181,7 +181,7 @@ bool Parser::parseTopStmt(StmtPtr& out) {
     return parseNode(out, false);
 }
 
-bool Parser::parseNode(StmtPtr& out, bool insideRepeat) {
+bool Parser::parseNode(StmtPtr& out, bool insideRepeat, bool plainOnly) {
     if (kind() != v1::Tok::Ident) {
         return fail(peek(), std::string("这里要一个节点（以类型词开头），实际是 ") +
                                 v1::tokName(kind()));
@@ -200,8 +200,8 @@ bool Parser::parseNode(StmtPtr& out, bool insideRepeat) {
 
     if (kind() == v1::Tok::Ident) {
         stmt->name = take().text;
-        if (hasDollar(stmt->name) && !insideRepeat) {
-            // 顶层/普通节点的名字里出现 $ 是 x 层的错；repeat 体里由脱糖器替换。
+        if (hasDollar(stmt->name) && (!insideRepeat || plainOnly)) {
+            // 顶层/普通节点/模板体里的名字里出现 $ 是 x 层的错；repeat 体里由脱糖器替换。
             return fail(typeTok, "节点名里的 $ 只能出现在 repeat 体内（写成 name$i）");
         }
     }
@@ -209,12 +209,12 @@ bool Parser::parseNode(StmtPtr& out, bool insideRepeat) {
     if (!accept(v1::Tok::LBrace)) {
         return fail(peek(), "节点 " + stmt->type + " 后面要跟 {（v1 的节点必须带块）");
     }
-    if (!parseNodeBody(*stmt, insideRepeat)) return false;
+    if (!parseNodeBody(*stmt, insideRepeat, plainOnly)) return false;
     out = std::move(stmt);
     return true;
 }
 
-bool Parser::parseNodeBody(Stmt& node, bool insideRepeat) {
+bool Parser::parseNodeBody(Stmt& node, bool insideRepeat, bool plainOnly) {
     for (;;) {
         if (accept(v1::Tok::RBrace)) return true;
         if (kind() == v1::Tok::End) {
@@ -228,6 +228,12 @@ bool Parser::parseNodeBody(Stmt& node, bool insideRepeat) {
         }
         if (kind() == v1::Tok::Ident) {
             const std::string& word = text();
+            if (plainOnly &&
+                (word == "let" || word == "fn" || word == "repeat" || word == "template" ||
+                 word == "inherit")) {
+                return fail(peek(),
+                            "模板体里的节点不能写 x 语句（let / fn / repeat / inherit / template）");
+            }
             if (word == "let") {
                 return fail(peek(),
                             "let 只能写在顶层，或 repeat 体的开头；普通节点块里不能写");
@@ -254,7 +260,7 @@ bool Parser::parseNodeBody(Stmt& node, bool insideRepeat) {
                 continue;
             }
             StmtPtr child;
-            if (!parseNode(child, insideRepeat)) return false;
+            if (!parseNode(child, insideRepeat, plainOnly)) return false;
             node.children.push_back(std::move(child));
             continue;
         }
@@ -344,9 +350,20 @@ bool Parser::parseTemplateBody(Stmt& out) {
             out.attrs.push_back(std::move(attr));
             continue;
         }
-        return fail(peek(),
-                    "模板体第一版只收属性（.place.* / .paint.* …）；子节点和 let / repeat "
-                    "等下一批再加");
+        if (kind() == v1::Tok::Ident) {
+            const std::string& word = text();
+            if (word == "let" || word == "fn" || word == "repeat" || word == "inherit" ||
+                word == "template") {
+                return fail(peek(),
+                            "模板体里的节点不能写 x 语句（let / fn / repeat / inherit / template）");
+            }
+            StmtPtr child;
+            if (!parseNode(child, /*insideRepeat=*/false, /*plainOnly=*/true)) return false;
+            out.children.push_back(std::move(child));
+            continue;
+        }
+        return fail(peek(), std::string("模板体里只能是属性或普通节点，实际是 ") +
+                                v1::tokName(kind()));
     }
 }
 

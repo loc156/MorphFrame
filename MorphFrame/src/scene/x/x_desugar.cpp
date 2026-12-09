@@ -184,6 +184,8 @@ private:
     bool desugarInherit(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
                         const std::string& origin, bool topLevel,
                         std::vector<v1::NodePtr>& target);
+    bool desugarTemplateChild(const Stmt& stmt, const Scope& scope, const std::string& prefix,
+                              const std::string& origin, std::vector<v1::NodePtr>& target);
     bool desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
                      const std::string& origin, bool topLevel,
                      std::vector<v1::NodePtr>& target);
@@ -649,6 +651,58 @@ bool Desugarer::addName(const std::string& name, int line, int col) {
     return true;
 }
 
+bool Desugarer::desugarTemplateChild(const Stmt& stmt, const Scope& scope,
+                                     const std::string& prefix, const std::string& origin,
+                                     std::vector<v1::NodePtr>& target) {
+    if (stmt.kind != Stmt::Kind::Node) {
+        return fail(stmt.line, stmt.col, "模板体里只能是普通节点");
+    }
+    if (stmt.type == "global") {
+        return fail(stmt.line, stmt.col, "模板体里不能有 global");
+    }
+    if (stmt.name.empty()) {
+        return fail(stmt.line, stmt.col,
+                    "模板体里的子节点必须有名字（实例化时加实例名前缀）");
+    }
+    if (stmt.name.find('$') != std::string::npos) {
+        return fail(stmt.line, stmt.col, "模板体里的子节点名不能有 $");
+    }
+    if (nodeCount_ >= kMaxNodes) {
+        return fail(stmt.line, stmt.col, "展开后的节点超过 100000");
+    }
+
+    auto node = std::make_unique<v1::Node>();
+    node->type = stmt.type;
+    node->name = prefix + "_" + stmt.name;
+    node->line = stmt.line;
+    node->col = stmt.col;
+    node->origin = origin;
+
+    for (const v1::Attr& attr : stmt.attrs) {
+        v1::Attr a;
+        a.path = attr.path;
+        a.line = attr.line;
+        a.col = attr.col;
+        a.origin = origin;
+        if (!inlineValue(attr.value, scope, 0, a.value)) return false;
+        node->attrs.push_back(std::move(a));
+    }
+
+    for (const StmtPtr& child : stmt.children) {
+        if (!child) continue;
+        if (child->kind != Stmt::Kind::Node) {
+            return fail(child->line, child->col, "模板体里的节点不能写 x 语句");
+        }
+        if (!desugarTemplateChild(*child, scope, node->name, origin, node->children))
+            return false;
+    }
+
+    if (!addName(node->name, stmt.line, stmt.col)) return false;
+    ++nodeCount_;
+    target.push_back(std::move(node));
+    return true;
+}
+
 bool Desugarer::desugarInherit(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
                                const std::string& origin, bool topLevel,
                                std::vector<v1::NodePtr>& target) {
@@ -733,6 +787,14 @@ bool Desugarer::desugarInherit(const Stmt& stmt, const Scope& scope, const Repea
         a.origin = instanceOrigin;
         if (!inlineValue(attr.value, paramScope, 0, a.value)) return false;
         node->attrs.push_back(std::move(a));
+    }
+
+    // 模板体的结构：每个实例的子节点加「实例名_」前缀，避免多次实例化撞名。
+    for (const StmtPtr& child : decl.children) {
+        if (!child) continue;
+        if (!desugarTemplateChild(*child, paramScope, node->name, instanceOrigin,
+                                  node->children))
+            return false;
     }
 
     // 继承体的属性：调用处作用域；同路径替换，新路径追加。

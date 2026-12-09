@@ -1,9 +1,12 @@
 # ===========================================================================
-# template-card.xmfscene —— x v1 的 template / inherit 样例
+# template-card.xmfscene —— x v1 的 template / inherit 样例（结构版）
 # ===========================================================================
-# 模板体第一版只收属性（不收子节点）；实例在 inherit 体里加结构。
-#   template card rect (w, h, c, r) { … }   → 属性默认值 + 参数
-#   inherit card back { … }                 → 覆盖属默认值、追加属性/子节点
+# 模板体可以带子节点了：实例化时子节点名加「实例名_」前缀，多次实例化不撞名。
+#   template card rect (w, h, c, r, title, sub) { … text title … text sub … }
+#   inherit card back { … }   →  back_title / back_sub
+#
+# 模板体里的子节点不能写 let / fn / repeat / inherit / template；
+# 只收普通节点。子节点还必须命名（否则加不了前缀）。
 #
 # 跑法：
 #   MorphFrame.exe design\x-layer\template-card.xmfscene --check
@@ -15,32 +18,33 @@ global {
   .duration = 2
 }
 
-template card rect (w = 420, h = 220, c = bgAlt, r = 18) {
+template card rect (w = 420, h = 220, c = bgAlt, r = 18,
+                    title = "继承出来的卡片",
+                    sub = "template card (w,h,c) → inherit card back") {
   .place.size = (w, h)
   .paint.color = c
   .paint.stroke = fgDim
   .paint.width = 1
   .radius = r
-}
 
-template label text (size = 24, color = fg) {
-  .type.fontSize = size
-  .paint.color = color
+  text title {
+    .place.at = (w / 2, 58)
+    .type.fontSize = 40
+    .type.anchor = (0.5, 0)
+    .text = title
+    .paint.color = fg
+  }
+
+  text sub {
+    .place.at = (w / 2, 122)
+    .type.fontSize = 18
+    .type.anchor = (0.5, 0)
+    .text = sub
+    .paint.color = fgDim
+  }
 }
 
 inherit card back {
   .place.at = (480, 270)
   .stack.alpha = 0.95
-}
-
-inherit label title (40, fg) {
-  .place.at = (480, 240)
-  .type.anchor = (0.5, 0)
-  .text = "继承出来的卡片"
-}
-
-inherit label sub (18, fgDim) {
-  .place.at = (480, 300)
-  .type.anchor = (0.5, 0)
-  .text = "template card (w,h,c) → inherit card back"
 }
