@@ -1,0 +1,14 @@
+# expect: 必须有名字
+template card rect {
+  .place.size = (10, 10)
+  .paint.color = fg
+  text {
+    .place.at = (0, 0)
+    .text = "x"
+    .paint.color = fg
+  }
+}
+
+inherit card back {
+  .place.at = (0, 0)
+}

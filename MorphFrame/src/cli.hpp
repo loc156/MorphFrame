@@ -78,6 +78,9 @@ struct Options {
     // --check-fixtures：跑 scenes\errors 下的夹具（每个文件头部写 `# expect: 文案片段`）。
     bool checkFixtures = false;
 
+    // --check-fixtures-x：跑 scenes\errors-x 下的 x 夹具（同一套头部约定）。
+    bool checkFixturesX = false;
+
     // --check-frames <n>：沿时间轴均匀求值 n 帧（只报错，不渲染）。
     // 补 --check 只看第 0 帧的洞：运行期错误（除零 / NaN）常常只在中间某帧才出现。
     int checkFrames = 0;

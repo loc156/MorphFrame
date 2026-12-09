@@ -1,0 +1,2 @@
+# expect: let 的名字里不能有 $
+let a$i = 1

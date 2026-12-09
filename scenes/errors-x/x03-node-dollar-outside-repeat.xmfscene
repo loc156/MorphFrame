@@ -1,0 +1,6 @@
+# expect: 节点名里的 $ 只能出现在 repeat 体内
+rect r$i {
+  .place.at = (0, 0)
+  .place.size = (1, 1)
+  .paint.color = fg
+}

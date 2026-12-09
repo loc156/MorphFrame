@@ -1,0 +1,8 @@
+# expect: 必须含 $i
+repeat 2 as i {
+  rect r {
+    .place.at = (0, 0)
+    .place.size = (1, 1)
+    .paint.color = fg
+  }
+}

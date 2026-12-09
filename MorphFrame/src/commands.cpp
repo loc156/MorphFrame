@@ -9,7 +9,8 @@
 // 这里负责：
 //   · 场景相关的全部模式：--check / --ast / --scrub-check / --check-frames /
 //     --filmstrip / 出片（mp4 / PNG 序列）/ 出图
-//   · --check-fixtures：夹具目录回归（每个夹具头部写 `# expect: 文案片段`）
+//   · --check-fixtures / --check-fixtures-x：夹具目录回归
+//     （每个夹具头部写 `# expect: 文案片段`）
 //   · 播放器 / 编辑器的选项装配（实现在 player.cpp / editor.cpp）
 // ===========================================================================
 
@@ -273,9 +274,135 @@ int runCheckFixtures(const Options& opt, const Theme& theme) {
     return failed == 0 ? 0 : 1;
 }
 
-// ---------------------------------------------------------------------------
-// v1：场景的全部模式
-// ---------------------------------------------------------------------------
+int runCheckFixturesX(const Options& opt, const Theme& theme) {
+    namespace fs = std::filesystem;
+    const fs::path dir("scenes\\errors-x");
+    if (!fs::exists(dir)) {
+        std::printf("错误：找不到 x 夹具目录 %s\n", dir.string().c_str());
+        return 1;
+    }
+
+    std::string error;
+    bool rendererOk = false;
+    Renderer& renderer = sharedRenderer(error, rendererOk);
+    if (!rendererOk) {
+        std::printf("%s\n", error.c_str());
+        return 1;
+    }
+    V1Metrics metrics(renderer);
+    const v1::HostStyle host = hostStyleFromTheme(theme);
+
+    std::vector<fs::path> files;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".xmfscene") {
+            files.push_back(entry.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+
+    int total = 0;
+    int failed = 0;
+    for (const fs::path& path : files) {
+        ++total;
+        const std::string file = path.string();
+        const std::string name = path.filename().string();
+        std::string source;
+        if (!v1::loadSceneSource(file, source, error)) {
+            std::printf("  FAIL %-34s 读不出来：%s\n", name.c_str(), error.c_str());
+            ++failed;
+            continue;
+        }
+        const std::string expect = fixtureDirective(source, "expect");
+        if (expect.empty()) {
+            std::printf("  FAIL %-34s 缺 `# expect:` 指令\n", name.c_str());
+            ++failed;
+            continue;
+        }
+        const std::string atText = fixtureDirective(source, "at");
+        const double at = atText.empty() ? 0.0 : std::atof(atText.c_str());
+        const auto hit = [&](const std::string& text) {
+            return text.find(expect) != std::string::npos;
+        };
+
+        x::Scene parsed;
+        v1::ParseError parseError;
+        if (!x::parseX(source, parsed, parseError)) {
+            const std::string message =
+                v1::formatDiagnostic(file, source, parseError.line, parseError.col,
+                                     parseError.message);
+            if (hit(message)) {
+                std::printf("  PASS %-34s 解析：%s\n", name.c_str(), expect.c_str());
+            } else {
+                std::printf("  FAIL %-34s x 解析报的不是期望的那条\n期望：%s\n实际：%s\n",
+                            name.c_str(), expect.c_str(), message.c_str());
+                ++failed;
+            }
+            continue;
+        }
+
+        x::Result desugared;
+        if (!x::desugar(parsed, desugared)) {
+            std::string message;
+            for (const x::Diag& d : desugared.diags) {
+                message += v1::formatDiagnostic(file, source, d.line, d.col, d.message);
+                message += "\n";
+            }
+            if (hit(message)) {
+                std::printf("  PASS %-34s 脱糖：%s\n", name.c_str(), expect.c_str());
+            } else {
+                std::printf("  FAIL %-34s x 脱糖报的不是期望的那条\n期望：%s\n实际：%s\n",
+                            name.c_str(), expect.c_str(), message.c_str());
+                ++failed;
+            }
+            continue;
+        }
+
+        v1::LinkResult link;
+        const bool linkOk = v1::linkScene(desugared.scene, link);
+        const std::string report = v1::formatLinkReport(link, file, &source);
+        if (hit(report)) {
+            std::printf("  PASS %-34s 链接：%s\n", name.c_str(), expect.c_str());
+            continue;
+        }
+
+        v1::PreparedScene prepared;
+        v1::EvalReport prepareReport;
+        v1::prepareScene(desugared.scene, prepared, prepareReport);
+        DrawList list;
+        v1::EvalReport evalReport;
+        v1::evaluateFrame(prepared, host, &metrics, at,
+                          static_cast<long long>(at * opt.fps + 0.5), opt.fps, list, evalReport);
+        bool found = false;
+        for (const v1::EvalIssue& issue : prepareReport.issues) {
+            if (issue.message.find(expect) != std::string::npos) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            for (const v1::EvalIssue& issue : evalReport.issues) {
+                if (issue.message.find(expect) != std::string::npos) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found) {
+            std::printf("  PASS %-34s 求值：%s\n", name.c_str(), expect.c_str());
+        } else {
+            std::printf("  FAIL %-34s 三处都没命中\n期望：%s\n", name.c_str(), expect.c_str());
+            if (linkOk && prepareReport.issues.empty() && evalReport.issues.empty()) {
+                std::printf("（链接与求值都没报错 —— 这条夹具的场景可能已经不违法了）\n");
+            }
+            ++failed;
+        }
+    }
+
+    std::printf("\n%s：%d 个 x 夹具，%d 个失败\n", failed == 0 ? "PASS" : "FAIL", total, failed);
+    return failed == 0 ? 0 : 1;
+}
+
+
 int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
                 const std::string& source, const std::string& displayPath) {
     std::string error;
@@ -766,7 +893,7 @@ int execute(const Options& opt) {
             std::printf("帧节奏样张只支持渲染（不能和 --set-key / --set-value 一起用）\n");
             return 1;
         }
-        if (opt.selftestV1 || opt.checkFixtures) {
+        if (opt.selftestV1 || opt.checkFixtures || opt.checkFixturesX) {
             std::printf("帧节奏样张只支持渲染（不能和自检命令一起用）\n");
             return 1;
         }
@@ -827,6 +954,7 @@ int execute(const Options& opt) {
     if (opt.selftestV1) return v1::runSelfTest();
     if (opt.selftestX) return runSelfTestX();
     if (opt.checkFixtures) return runCheckFixtures(opt, theme);
+    if (opt.checkFixturesX) return runCheckFixturesX(opt, theme);
 
     // 编辑器（第 3 步）：读 / 改 / 截图都走 v1 前端（和播放器、导出同一个入口）。
     const bool editorMode = opt.edit || !opt.editorShot.empty() || opt.editorSelfTest;

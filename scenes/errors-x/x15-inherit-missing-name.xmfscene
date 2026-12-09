@@ -1,0 +1,9 @@
+# expect: 实例节点名
+template card rect (w = 10) {
+  .place.size = (w, 10)
+  .paint.color = fg
+}
+
+inherit card {
+  .place.at = (0, 0)
+}

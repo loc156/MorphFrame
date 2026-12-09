@@ -1,0 +1,22 @@
+# expect: 不能新增子节点
+template card rect {
+  .place.size = (10, 10)
+  .paint.color = fg
+  text title {
+    .place.at = (0, 0)
+    .text = "old"
+    .paint.color = fg
+  }
+}
+
+inherit card back {
+  .place.at = (0, 0)
+  text title {
+    .text = "new"
+    text extra {
+      .place.at = (0, 0)
+      .text = "x"
+      .paint.color = fg
+    }
+  }
+}

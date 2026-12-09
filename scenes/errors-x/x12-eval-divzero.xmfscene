@@ -1,0 +1,13 @@
+# expect: 除零
+# at: 0
+global {
+  .canvas = (100, 100)
+  .duration = 1
+}
+
+rect r {
+  .place.at = (0, 0)
+  .place.size = (10, 10)
+  .paint.color = fg
+  .place.rot = 1 / 0
+}

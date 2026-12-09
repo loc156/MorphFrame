@@ -1,0 +1,5 @@
+# expect: 内置
+template card rect (t = 1) {
+  .place.size = (t, 10)
+  .paint.color = fg
+}

@@ -222,7 +222,8 @@ x 层错误（示例）：
 - 展开节点 / 表达式超上限。
 
 核心错误（示例）：属性不存在、值类型不对、求值除零。两类都带 `路径:行:列`；
-x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但还没有「repeat 第 k 轮」的标注。
+x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
+`（repeat 第 k 轮，i=…；inherit 模板名）` 来源注记。
 
 ## 10. CLI / 工具链
 
@@ -238,8 +239,10 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
   对 x 走同一条脱糖后的管线；`--ast` / `--link` 打印脱糖后的 m 结构。
 - `--play` / `--edit` / `--editor-shot` / `--set-key` / `--set-value`：第一版对 x 明确报
   「不支持」，不假装能用；先 `--desugar` 出来再走 m。
-- 夹具：第一版 `--selftest-x` 用内存用例 + 验收样本；`scenes\errors-x\` 的落盘夹具以后再加。
-  `--check-fixtures` 的 46 条、`--selftest-v1` 的 185 条**不动**。
+- `--check-fixtures-x`：跑 `scenes\errors-x\` 的 18 条 x 夹具；头部同一套
+  `# expect: 文案片段`，可选 `# at: 秒` 给求值夹具。
+- 夹具：`--selftest-x` 用内存用例 + 验收样本；`--check-fixtures` 的 46 条、
+  `--selftest-v1` 的 185 条**不动**。
 
 ## 11. 验收（第一版结果）
 
@@ -249,15 +252,17 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 2. 两份文件各自 `--check` 0 错、`--scrub-check 16` 通过、`--check-frames 20` 无运行期问题。
 3. `--desugar` 输出能重新 parse + link；`--fmt` 对 m 幂等（打印两次逐字节相同），
    x 上 `--fmt` 等价于 `--desugar`。
-4. `--selftest-x` 54 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
+4. `--selftest-x` 55 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
    列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`、
    repeat 的链接/求值轮次注记、`--fmt` 幂等、template 默认值 / 传参 / 默认引用前参 /
    缺参 / 多参 / 前向 / 重名 / 遮蔽、inherit 覆盖 / 子节点 / 嵌套 / repeat、
    结构模板的前缀 / 重复实例 / 嵌套 / 缺名 / x 语句 / global / 撞名，
-   模板子节点按名覆盖 / 嵌套覆盖 / 新子节点 / repeat 覆盖 / 类型不符 / 覆盖体新增。
+   模板子节点按名覆盖 / 嵌套覆盖 / 新子节点 / repeat 覆盖 / 类型不符 / 覆盖体新增，
+   以及验收 drawlist 在 0 / 3.5 / 7.5 / 9.5 四帧的 hash 一致。
 5. 模板样例 `design\x-layer\template-card.xmfscene`（结构版）的 `--check` 0 错、
    `--still` 出图；实例子节点名 `back_title` / `back_sub`，并按原名覆盖 `.text`；
-6. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
+6. `--check-fixtures-x` 18 条：解析 / 脱糖 / 链接 / 求值四层各有夹具，全部命中；
+7. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 
@@ -280,13 +285,12 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 6. repeat 轮次诊断：展开节点的 `origin` 进 link / eval / prepare 的诊断文案；
 7. 第二批：template / inherit（结构模板 + 位置参数 + 默认值），模板体可带普通子节点，
    实例化时加「实例名_」前缀；实例可按模板原名覆盖子节点属性（可嵌套）；
-8. `--selftest-x` 54 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
-   `--check-frames` / `--link` / `--ast` 对 x 生效。
+8. `--selftest-x` 55 项（含验收 drawlist）+ `--check-fixtures-x` 18 条 + 验收样本；
+   `--check` / `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast` 对 x 生效。
 
 还没做（下一批）：
 
 - 模板继承模板、模板体内的 `repeat` / `inherit`、命名实参 / 可变参数；
 - `--play` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
 - 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
-- `scenes\errors-x\` 落盘夹具；
 - 节点宏 / 节点引用 / 轨道引用。

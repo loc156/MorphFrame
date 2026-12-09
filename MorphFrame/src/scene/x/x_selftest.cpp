@@ -2,16 +2,18 @@
 // x_selftest.cpp —— `--selftest-x`
 // ===========================================================================
 //
-// 两步：
-//   1. 一组内存里的小用例：let / fn / repeat / 列表 / 局部 let / 错误分层；
+// 三步：
+//   1. 一组内存里的小用例：let / fn / repeat / 列表 / 局部 let / template / 错误分层；
 //   2. 验收样本：design\x-layer\fourier-square.xmfscene
-//      parseX → desugar → link，节点 / 属性 / 帧表数要和 m 参考对得上。
+//      parseX → desugar → link，节点 / 属性 / 帧表数要和 m 参考对得上；
+//   3. 验收 drawlist：0 / 3.5 / 7.5 / 9.5 四帧，x 与 m 的指令表 hash / 条数必须一致。
 //
-// 不渲染（渲染的逐像素验收在 build 之外用 --still + 比对做，见 design 下的账）。
+// 不渲染（像素级比对仍可在 build 之外用 --still + 图片比对做；指令表一致就等价像素一致）。
 // ===========================================================================
 
 #include "scene/x/x_selftest.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -280,6 +282,93 @@ void expectInheritOverride() {    const std::string src =
         return;
     }
     pass("inherit 覆盖");
+}
+
+class SelftestMetrics final : public v1::TextMetrics {
+public:
+    float width(std::string_view utf8, float sizePx, std::string_view) override {
+        // 只要求两条管线用同一把尺；不追求和 D2D 实测一致。
+        return static_cast<float>(utf8.size()) * sizePx * 0.55f;
+    }
+};
+
+void expectAcceptanceDrawList() {
+    const std::string xpath = "design\\x-layer\\fourier-square.xmfscene";
+    const std::string mpath = "design\\m-case\\fourier-square.mfscene";
+    std::string xsrc;
+    std::string msrc;
+    std::string error;
+    if (!v1::loadSceneSource(xpath, xsrc, error) ||
+        !v1::loadSceneSource(mpath, msrc, error)) {
+        fail("验收 drawlist", "读文件失败：" + error);
+        return;
+    }
+
+    x::Scene parsed;
+    v1::ParseError perr;
+    if (!x::parseX(xsrc, parsed, perr)) {
+        fail("验收 drawlist", "x 解析失败：" + perr.message);
+        return;
+    }
+    x::Result desugared;
+    if (!x::desugar(parsed, desugared)) {
+        fail("验收 drawlist", "x 脱糖失败：" + firstMessage(desugared));
+        return;
+    }
+    v1::Scene xscene = std::move(desugared.scene);
+    v1::Scene mscene;
+    if (!v1::parseScene(msrc, mscene, perr)) {
+        fail("验收 drawlist", "m 解析失败：" + perr.message);
+        return;
+    }
+
+    v1::LinkResult xlink;
+    v1::LinkResult mlink;
+    if (!v1::linkScene(xscene, xlink) || !v1::linkScene(mscene, mlink)) {
+        fail("验收 drawlist", "链接失败");
+        return;
+    }
+
+    v1::PreparedScene xprepared;
+    v1::PreparedScene mprepared;
+    v1::EvalReport xprep;
+    v1::EvalReport mprep;
+    v1::prepareScene(xscene, xprepared, xprep);
+    v1::prepareScene(mscene, mprepared, mprep);
+    if (!xprep.issues.empty() || !mprep.issues.empty()) {
+        fail("验收 drawlist", "prepare 有诊断");
+        return;
+    }
+    if (xprepared.canvasW != mprepared.canvasW || xprepared.canvasH != mprepared.canvasH ||
+        xprepared.duration != mprepared.duration || xprepared.usesBlur != mprepared.usesBlur) {
+        fail("验收 drawlist", "画布 / 时长 / blur 不一致");
+        return;
+    }
+
+    v1::HostStyle host;
+    host.fonts.body = "Segoe UI";
+    host.fonts.mono = "Consolas";
+    SelftestMetrics metrics;
+    const double times[] = {0.0, 3.5, 7.5, 9.5};
+    for (double t : times) {
+        const long long frame = static_cast<long long>(t * 60.0 + 0.5);
+        DrawList xlist;
+        DrawList mlist;
+        v1::EvalReport xe;
+        v1::EvalReport me;
+        const bool xok = v1::evaluateFrame(xprepared, host, &metrics, t, frame, 60.0, xlist, xe);
+        const bool mok = v1::evaluateFrame(mprepared, host, &metrics, t, frame, 60.0, mlist, me);
+        if (!xok || !mok || !xe.issues.empty() || !me.issues.empty()) {
+            fail("验收 drawlist", "求值有诊断（t=" + std::to_string(t) + "）");
+            return;
+        }
+        if (xlist.cmds().size() != mlist.cmds().size() ||
+            v1::hashDrawList(xlist) != v1::hashDrawList(mlist)) {
+            fail("验收 drawlist", "t=" + std::to_string(t) + " 的指令表不一致");
+            return;
+        }
+    }
+    pass("验收 drawlist（4 帧）");
 }
 
 void expectFmtIdempotent() {    std::string source;
@@ -717,6 +806,7 @@ int runSelfTestX() {
     expectFmtIdempotent();
     expectMRejectsDollar();
     runAcceptance();
+    expectAcceptanceDrawList();
 
     std::printf("%s：%d 个检查，%d 个失败\n", g_fail == 0 ? "PASS" : "FAIL", g_pass + g_fail,
                 g_fail);

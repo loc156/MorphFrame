@@ -1,0 +1,16 @@
+# expect: x 语句
+template card rect {
+  .place.size = (10, 10)
+  .paint.color = fg
+  repeat 2 as i {
+    rect r$i {
+      .place.at = (0, 0)
+      .place.size = (1, 1)
+      .paint.color = fg
+    }
+  }
+}
+
+inherit card back {
+  .place.at = (0, 0)
+}

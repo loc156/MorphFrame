@@ -21,6 +21,8 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe scenes\slice-path.mfscene --frames 120 -o out\v1\path.mp4        # 出片（时长来自 global.duration）
 & $exe scenes\slice-shapes.mfscene --frames 6 --png-seq out\v1\seq\     # PNG 序列
 & $exe --check-fixtures                                        # 跑 errors\ 下的夹具（46 条诊断回归）
+& $exe --check-fixtures-x                                      # 跑 errors-x\ 下的 x 夹具（18 条，解析/脱糖/链接/求值）
+& $exe --selftest-x                                            # x 前端自检（55 项 + 验收 drawlist）
 & $exe scenes\slice-path.mfscene --check-frames 60             # 沿时间轴扫 60 帧，只报运行期错误
 & $exe scenes\slice-path.mfscene --filmstrip 6 -o out\v1\strip.png       # 联系表（一屏看完）
 # 预览窗也是 v1；含 blur 的场景在窗里同样走设备上下文后端
@@ -28,6 +30,9 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 ```
 
 `--ast` / `--link` 的判据是**进程退出码**：0 = 通过，1 = 有错（打印 `路径:行:列` + 以出错列为中心的源窗口）。
+
+`errors\` 是 v1 的 46 条错误夹具；`errors-x\` 是 x v1 的 18 条夹具（`.xmfscene`，
+头部同样写 `# expect: 文案片段`，求值期夹具再加 `# at: 秒`）。
 
 ## `hello.mfscene`
 

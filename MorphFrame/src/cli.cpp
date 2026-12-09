@@ -164,7 +164,8 @@ void printHelp() {
         "  --ast             按 v1 语法解析场景文件并打印节点树（不链接、不求值、不渲染）\n"
         "  --link            按 v1 语法链接：查类型 / 属性 / 结构规则，区分不认识与未实现\n"
         "  --selftest-v1     v1 语法 + 链接 + §5.1 审计的自检（退出码非 0 就是挂了）\n"
-  "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
+        "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
+        "  --check-fixtures-x 跑 scenes\\errors-x 下的 x 夹具（同一套 `# expect:` 约定）\n"
         "  --selftest-x      x 前端自检（验收样本：design\\x-layer\\fourier-square.xmfscene）\n"
         "  --desugar         把 .xmfscene 展开成 .mfscene 打到 stdout（不链接、不渲染）\n"
         "  --fmt             把 .mfscene 打印成规范格式（x 上等价于 --desugar）\n"
@@ -275,8 +276,10 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         } else if (a == "--link") {
             opt.link = true;
         } else if (a == "--check-fixtures") {
-        opt.checkFixtures = true;
-    } else if (a == "--selftest-v1") {
+            opt.checkFixtures = true;
+        } else if (a == "--check-fixtures-x") {
+            opt.checkFixturesX = true;
+        } else if (a == "--selftest-v1") {
             opt.selftestV1 = true;
         } else if (a == "--selftest-x") {
             opt.selftestX = true;

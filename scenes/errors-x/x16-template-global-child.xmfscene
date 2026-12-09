@@ -1,0 +1,12 @@
+# expect: 不能有 global
+template card rect {
+  .place.size = (10, 10)
+  .paint.color = fg
+  global g {
+    .canvas = (100, 100)
+  }
+}
+
+inherit card back {
+  .place.at = (0, 0)
+}

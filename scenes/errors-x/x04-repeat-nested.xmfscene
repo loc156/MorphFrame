@@ -1,0 +1,10 @@
+# expect: repeat 不能嵌套
+repeat 2 as i {
+  repeat 2 as j {
+    rect r$i {
+      .place.at = (0, 0)
+      .place.size = (1, 1)
+      .paint.color = fg
+    }
+  }
+}

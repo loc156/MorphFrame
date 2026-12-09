@@ -1,0 +1,4 @@
+# expect: repeat 体里没有节点
+repeat 2 as i {
+  let a = i
+}

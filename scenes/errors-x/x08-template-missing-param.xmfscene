@@ -1,0 +1,9 @@
+# expect: 缺参数
+template card rect (w) {
+  .place.size = (w, 10)
+  .paint.color = fg
+}
+
+inherit card back {
+  .place.at = (0, 0)
+}
