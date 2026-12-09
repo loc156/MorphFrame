@@ -66,6 +66,12 @@ struct Options {
     // --selftest-v1：v1 语法 + 链接 + §5.1 审计的自检（退出码非 0 就是挂了）。
     bool selftestV1 = false;
 
+    // --selftest-x：x 前端（解析 / 脱糖 / 链接）的自检。
+    bool selftestX = false;
+
+    // --desugar：把 .xmfscene 展开成规范 .mfscene，打到 stdout；不链接、不渲染。
+    bool desugar = false;
+
     // --check-fixtures：跑 scenes\errors 下的夹具（每个文件头部写 `# expect: 文案片段`）。
     bool checkFixtures = false;
 

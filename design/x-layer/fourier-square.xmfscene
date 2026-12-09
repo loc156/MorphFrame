@@ -10,7 +10,8 @@
 #   repeat   计数 / 值列表；体内局部 let；$i 名字模板
 #
 # 跑法（x 层落地后）：
-#   MorphFrame.exe design\x-layer\fourier-square.xmfscene --desugar > out\fourier.mfscene
+#   & MorphFrame.exe design\x-layer\fourier-square.xmfscene --desugar |
+#       Out-File -Encoding utf8 out\fourier.mfscene
 #   MorphFrame.exe design\x-layer\fourier-square.xmfscene --check
 #   MorphFrame.exe design\x-layer\fourier-square.xmfscene --still 7.5 --theme paper -o out\fourier.png
 # ===========================================================================

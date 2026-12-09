@@ -10,7 +10,8 @@
 // §8 的硬规则，逐条落在下面的实现里：
 //   · 数字：digits ["." digits] ["E" ["+"]|"-" digits]
 //       `.5` 禁；指数必须**大写 E**（小写 e 永远是欧拉常数）；`1E` / `1E-` 报错。
-//   · 标识符：[A-Za-z_][A-Za-z0-9_]*，**禁 `-`**、禁 `$`。
+//   · 标识符：[A-Za-z_][A-Za-z0-9_]*，**禁 `-`**；m 也禁 `$`（x 前端用
+//     allowDollar 打开 `$`，只为了 repeat 的 `$i` 名字模板）。
 //   · 字符串："…"，转义只有 \" \\ \n，**不能跨行**。
 //   · 注释：`#` 到行尾（`#` 只做注释）。
 //   · 保留字只有 5 个：if and or not over。
@@ -93,7 +94,10 @@ struct LexError {
 
 // 一次把整份源码切成 token，末尾永远补一个 Tok::End。
 // 失败时返回 false，error 里是**第一个**词法错误（带行 + 列）。
-bool tokenize(std::string_view source, std::vector<Token>& out, LexError& error);
+// `allowDollar`：x 层的节点名模板 `$i` 需要 `$` 进标识符；m 侧保持默认 false，
+// 所以 `.mfscene` 里的 `$` 仍然按「不认识的字符」报错。
+bool tokenize(std::string_view source, std::vector<Token>& out, LexError& error,
+              bool allowDollar = false);
 
 }  // namespace v1
 }  // namespace mf

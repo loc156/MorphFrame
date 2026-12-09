@@ -98,7 +98,8 @@ const char* tokName(Tok t) {
     return "?";
 }
 
-bool tokenize(std::string_view source, std::vector<Token>& out, LexError& error) {
+bool tokenize(std::string_view source, std::vector<Token>& out, LexError& error,
+              bool allowDollar) {
     Reader r{source};
     out.clear();
 
@@ -179,10 +180,11 @@ bool tokenize(std::string_view source, std::vector<Token>& out, LexError& error)
         }
 
         // ---- 标识符 / 保留字 ----
-        if (isIdentStart(c)) {
+        // x 层要认 `$i` 名字模板：allowDollar 只在 x 前端打开，m 仍然禁 `$`。
+        if (isIdentStart(c) || (allowDollar && c == '$')) {
             const std::size_t start = r.i;
             r.advance();
-            while (isIdentCont(r.peek())) r.advance();
+            while (isIdentCont(r.peek()) || (allowDollar && r.peek() == '$')) r.advance();
             tok.text = r.slice(start);
             tok.kind = keywordOf(tok.text);
             out.push_back(std::move(tok));

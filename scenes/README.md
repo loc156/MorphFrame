@@ -2,6 +2,11 @@
 
 这些文件是 **v1 语法**（`design\mfscene-v1.md`）。v0.2 前端已经全部删掉（编辑器迁移第 3 段）：
 `--check` / `--play` / 出图 / 出片 / 编辑器现在**都走 v1**，没有方言开关可选。
+
+> **注意**：本目录根上的 `*.xmfscene`（tangent / integral-x4 / probes / fx）是 **v0.2 方言的旧内容**，
+> 不是 2026 新做的 x v1；它们的 `.duration:` / `grid` / `curve` / `math` 等都不能被新前端读。
+> 新 x v1 的语法与样本见 `design\x-layer-v1.md` 和 `design\x-layer\`。旧文件只作“以前想写什么”的历史证据。
+
 常用命令：
 
 ```powershell

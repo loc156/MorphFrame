@@ -1,0 +1,283 @@
+// ===========================================================================
+// x_selftest.cpp —— `--selftest-x`
+// ===========================================================================
+//
+// 两步：
+//   1. 一组内存里的小用例：let / fn / repeat / 列表 / 局部 let / 错误分层；
+//   2. 验收样本：design\x-layer\fourier-square.xmfscene
+//      parseX → desugar → link，节点 / 属性 / 帧表数要和 m 参考对得上。
+//
+// 不渲染（渲染的逐像素验收在 build 之外用 --still + 比对做，见 design 下的账）。
+// ===========================================================================
+
+#include "scene/x/x_selftest.hpp"
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "scene/v1/v1_dump.hpp"
+#include "scene/v1/v1_link.hpp"
+#include "scene/v1/v1_parser.hpp"
+#include "scene/x/x_desugar.hpp"
+#include "scene/x/x_parser.hpp"
+
+namespace mf {
+namespace {
+
+int g_pass = 0;
+int g_fail = 0;
+
+std::string firstMessage(const x::Result& r) {
+    if (r.diags.empty()) return "没有诊断";
+    return r.diags.front().message;
+}
+
+bool parseAndDesugar(const std::string& src, v1::ParseError& perr, x::Result& out,
+                     std::string& error) {
+    x::Scene parsed;
+    if (!x::parseX(src, parsed, perr)) {
+        error = "解析：" + perr.message;
+        return false;
+    }
+    if (!x::desugar(parsed, out)) {
+        error = "脱糖：" + firstMessage(out);
+        return false;
+    }
+    return true;
+}
+
+void pass(const char* name) {
+    ++g_pass;
+    std::printf("  PASS %-28s\n", name);
+}
+
+void fail(const char* name, const std::string& why) {
+    ++g_fail;
+    std::printf("  FAIL %-28s %s\n", name, why.c_str());
+}
+
+// 期望成功：解析 + 脱糖 + 链接；可选节点数。
+void expectOk(const char* name, const std::string& src, int expectNodes = -1) {
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail(name, error);
+        return;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(r.scene, link)) {
+        std::string msg = "链接：";
+        for (const v1::Diagnostic& d : link.diags) {
+            if (d.severity == v1::Severity::Error) {
+                msg += d.message;
+                break;
+            }
+        }
+        fail(name, msg);
+        return;
+    }
+    if (expectNodes >= 0 && r.scene.countNodes() != expectNodes) {
+        fail(name, "节点数 " + std::to_string(r.scene.countNodes()) + "，期望 " +
+                       std::to_string(expectNodes));
+        return;
+    }
+    pass(name);
+}
+
+// 期望失败：解析或脱糖任一层报错，且文案包含 needle。
+void expectError(const char* name, const std::string& src, const char* needle) {
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (parseAndDesugar(src, perr, r, error)) {
+        fail(name, "本应报错，实际通过");
+        return;
+    }
+    if (error.find(needle) == std::string::npos) {
+        fail(name, "报错文案不含「" + std::string(needle) + "」：" + error);
+        return;
+    }
+    pass(name);
+}
+
+bool loadAcceptance(std::string& source, std::string& error) {
+    return v1::loadSceneSource("design\\x-layer\\fourier-square.xmfscene", source, error);
+}
+
+void expectMRejectsDollar() {
+    v1::Scene scene;
+    v1::ParseError perr;
+    if (!v1::parseScene("rect r$i { .place.at = (0, 0) .place.size = (1, 1) "
+                        ".paint.color = fg }\n",
+                        scene, perr)) {
+        if (perr.message.find("不认识的字符 '$'") != std::string::npos) {
+            pass("m 仍然拒绝 $");
+            return;
+        }
+        fail("m 仍然拒绝 $", "报错不是 $：" + perr.message);
+        return;
+    }
+    fail("m 仍然拒绝 $", "m 竟然接受了 $");
+}
+
+void runAcceptance() {
+    std::string source;
+    std::string error;
+    if (!loadAcceptance(source, error)) {
+        fail("验收样本", "读不出：" + error);
+        return;
+    }
+    v1::ParseError perr;
+    x::Scene parsed;
+    if (!x::parseX(source, parsed, perr)) {
+        fail("验收样本", "解析：" + perr.message);
+        return;
+    }
+    x::Result desugared;
+    if (!x::desugar(parsed, desugared)) {
+        fail("验收样本", "脱糖：" + firstMessage(desugared));
+        return;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(desugared.scene, link)) {
+        fail("验收样本", "链接失败");
+        return;
+    }
+    const int nodes = desugared.scene.countNodes();
+    const int attrs = desugared.scene.countAttrs();
+    const int tables = desugared.scene.countTables();
+    if (nodes != 56 || attrs != 315 || tables != 30) {
+        fail("验收样本", "计数 " + std::to_string(nodes) + "/" + std::to_string(attrs) + "/" +
+                             std::to_string(tables) + "，期望 56/315/30");
+        return;
+    }
+    pass("验收样本 56/315/30");
+}
+
+}  // namespace
+
+int runSelfTestX() {
+    std::printf("== x 自检 ==\n");
+
+    // ---- let ----
+    expectOk("let 常量",
+             "let a = 10\n"
+             "rect r { .place.at = (0, 0) .place.size = (a, a) .paint.color = fg }\n");
+    expectError("let 前向引用",
+                "rect r { .place.at = (0, 0) .place.size = (a, a) .paint.color = fg }\n"
+                "let a = 10\n",
+                "定义之前");
+    expectError("let 重名", "let a = 1\nlet a = 2\n", "重复");
+    expectError("let 遮蔽内置", "let t = 1\n", "内置");
+    expectOk("let 帧表（两份副本）",
+             "let a = { @0 0; @1 1; }\n"
+             "text x { .place.at = (0, 0) .format = \"{v}\" .value = 0 .paint.color = fg "
+             ".stack.alpha = a }\n"
+             "text y { .place.at = (0, 0) .format = \"{v}\" .value = 0 .paint.color = fg "
+             ".stack.alpha = a }\n",
+             2);
+    expectError("列表 let 不能当值",
+                "let a = [1, 2]\n"
+                "text x { .place.at = (0, 0) .format = \"{v}\" .value = a .paint.color = fg }\n",
+                "列表");
+    expectOk("let 颜色 + 向量",
+             "let c = rgba(255, 0, 0, 1)\n"
+             "let vec = (10, 20)\n"
+             "rect r { .place.at = (0, 0) .place.size = vec .paint.color = c }\n");
+
+    // ---- fn ----
+    expectOk("fn 基本",
+             "fn f(x) = x + 1\n"
+             "rect r { .place.at = (0, 0) .place.size = (f(1), f(2)) .paint.color = fg }\n");
+    expectError("fn 参数个数",
+                "fn f(x) = x + 1\n"
+                "rect r { .place.at = (0, 0) .place.size = (f(1, 2), f(2)) .paint.color = fg }\n",
+                "参数");
+    expectError("fn 进 @ 但含 t",
+                "fn f(x) = x + t\n"
+                "text x { .place.at = (0, 0) .format = \"{v}\" .value = { @0 0; @(f(1)) 1; } "
+                ".paint.color = fg }\n",
+                "常量");
+    expectError("fn 遮蔽内置",
+                "fn f(t) = t + 1\n", "内置");
+    expectOk("fn 返回向量",
+             "fn pair(x) = (x, x + 1)\n"
+             "path p { .count = 2 .point = pair(u) .paint.stroke = fg .paint.width = 1 }\n");
+
+    // ---- repeat ----
+    expectOk("repeat 计数",
+             "repeat 3 as i {\n"
+             "  line l$i { .place.from = (0, i) .place.to = (10, i) .paint.color = fg "
+             ".paint.width = 1 }\n"
+             "}\n",
+             3);
+    expectError("repeat 名字缺 $",
+                "repeat 3 as i {\n"
+                "  line l { .place.from = (0, 0) .place.to = (10, 0) .paint.color = fg "
+                ".paint.width = 1 }\n"
+                "}\n",
+                "必须含 $i");
+    expectError("repeat 嵌套",
+                "repeat 2 as i {\n"
+                "  repeat 2 as j { line l$i$j { .place.from = (0, 0) .place.to = (1, 1) "
+                ".paint.color = fg .paint.width = 1 } }\n"
+                "}\n",
+                "不能嵌套");
+    expectOk("repeat 值列表",
+             "repeat [1, 3] as n, i {\n"
+             "  line l$i { .place.from = (n, 0) .place.to = (n, 10) .paint.color = fg "
+             ".paint.width = 1 }\n"
+             "}\n",
+             2);
+    expectOk("repeat 局部 let",
+             "repeat 2 as i {\n"
+             "  let h = 10 + i\n"
+             "  rect r$i { .place.at = (0, 0) .place.size = (h, h) .paint.color = fg }\n"
+             "}\n",
+             2);
+    expectError("局部 let 不能在节点后",
+                "repeat 2 as i {\n"
+                "  rect r$i { .place.at = (0, 0) .place.size = (1, 1) .paint.color = fg }\n"
+                "  let h = 1\n"
+                "}\n",
+                "所有节点前面");
+    expectOk("局部 let 进 @ 键",
+             "repeat 2 as i {\n"
+             "  let ts = 1 + i\n"
+             "  line l$i { .place.from = (0, i) .place.to = (10, i) .paint.color = fg "
+             ".paint.width = 1 .stack.alpha = { @(ts) 0; @(ts + 1) 1; } }\n"
+             "}\n",
+             2);
+    expectOk("fn 进 repeat 计数",
+             "fn n() = 2\n"
+             "repeat n() as i {\n"
+             "  line l$i { .place.from = (0, i) .place.to = (10, i) .paint.color = fg "
+             ".paint.width = 1 }\n"
+             "}\n",
+             2);
+    expectOk("fn 进列表项",
+             "fn n(x) = x\n"
+             "repeat [n(1), n(2)] as v, i {\n"
+             "  line l$i { .place.from = (v, 0) .place.to = (v, 10) .paint.color = fg "
+             ".paint.width = 1 }\n"
+             "}\n",
+             2);
+    expectError("let 不能跨行", "let a = (1 +\n2)\n", "一行");
+    expectError("repeat 值/下标同名",
+                "repeat [1, 2] as i, i {\n"
+                "  line l$i { .place.from = (0, 0) .place.to = (1, 1) .paint.color = fg "
+                ".paint.width = 1 }\n"
+                "}\n",
+                "不能同名");
+
+    expectMRejectsDollar();
+    runAcceptance();
+
+    std::printf("%s：%d 个检查，%d 个失败\n", g_fail == 0 ? "PASS" : "FAIL", g_pass + g_fail,
+                g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
+
+}  // namespace mf

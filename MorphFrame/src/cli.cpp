@@ -159,12 +159,14 @@ void printHelp() {
         "\n"
         "外观\n"
         "  --scene <名>      testcard（测试卡，默认）/ poster（示例版式，判断风格用）\n"
-        "  --scene-file <文件>  用 .mfscene 场景文件（和 --scene 二选一）\n"
-        "  --check           只解析场景文件 + 求值第 0 帧，不渲染（查语法用）\n"
+        "  --scene-file <文件>  用 .mfscene / .xmfscene 场景文件（和 --scene 二选一）\n"
+        "  --check           只解析场景文件 + 链接，不渲染（查语法用）\n"
         "  --ast             按 v1 语法解析场景文件并打印节点树（不链接、不求值、不渲染）\n"
         "  --link            按 v1 语法链接：查类型 / 属性 / 结构规则，区分不认识与未实现\n"
         "  --selftest-v1     v1 语法 + 链接 + §5.1 审计的自检（退出码非 0 就是挂了）\n"
   "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
+        "  --selftest-x      x 前端自检（验收样本：design\\x-layer\\fourier-square.xmfscene）\n"
+        "  --desugar         把 .xmfscene 展开成 .mfscene 打到 stdout（不链接、不渲染）\n"
         "  --check-frames <n> 沿时间轴均匀求值 n 帧，只报运行期错误（除零 / NaN）\n"
         "  --play            开预览窗口看这个场景（空格播放 / ←→ 逐帧 / T 主题 / R 重读）\n"
         "  --edit            开编辑器（文本编辑器 + 可开关的数据视图 + 控制台）\n"
@@ -191,8 +193,8 @@ void printHelp() {
         "  --version         版本与构建信息\n"
         "  --help, -h        这一屏\n"
         "\n"
-        "场景文件（.mfscene）的语法见 docs/language-syntax.md，\n"
-        "示例在 scenes\\poster.mfscene。\n");
+        "场景文件：.mfscene 见 design\\mfscene-v1.md；.xmfscene 见 design\\x-layer-v1.md。\n"
+        "示例在 scenes\\hello.mfscene 和 design\\x-layer\\fourier-square.xmfscene。\n");
 }
 
 bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& error) {
@@ -275,6 +277,10 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         opt.checkFixtures = true;
     } else if (a == "--selftest-v1") {
             opt.selftestV1 = true;
+        } else if (a == "--selftest-x") {
+            opt.selftestX = true;
+        } else if (a == "--desugar") {
+            opt.desugar = true;
         } else if (a == "--check-frames") {
             if (!needValue(i, args, "--check-frames", error)) return false;
             opt.checkFrames = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
@@ -407,6 +413,10 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
     }
     if (opt.link && opt.sceneFile.empty() && !opt.framePacing) {
         error = "--link 要配合 --scene-file 用（它链接的是场景文件，不是内置场景）";
+        return false;
+    }
+    if (opt.desugar && opt.sceneFile.empty() && !opt.framePacing) {
+        error = "--desugar 要配合 --scene-file 用（它展开的是 .xmfscene）";
         return false;
     }
     if (opt.play && opt.sceneFile.empty() && !opt.framePacing) {

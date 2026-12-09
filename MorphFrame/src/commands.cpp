@@ -18,6 +18,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +42,10 @@
 #include "scene/v1/v1_parser.hpp"
 #include "scene/v1/v1_scene.hpp"
 #include "scene/v1/v1_selftest.hpp"
+#include "scene/x/x_desugar.hpp"
+#include "scene/x/x_parser.hpp"
+#include "scene/x/x_print.hpp"
+#include "scene/x/x_selftest.hpp"
 #include "text_util.hpp"
 #include "theme.hpp"
 
@@ -271,33 +276,14 @@ int runCheckFixtures(const Options& opt, const Theme& theme) {
 // ---------------------------------------------------------------------------
 // v1：场景的全部模式
 // ---------------------------------------------------------------------------
-int runV1Source(const Options& opt, const Theme& theme, std::string source,
-                std::string displayPath) {
+int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
+                const std::string& source, const std::string& displayPath) {
     std::string error;
-    v1::Scene scene;
-    v1::ParseError parseError;
-    const bool parsed = v1::parseScene(source, scene, parseError);
-    if (opt.ast) {
-        if (!parsed) {
-            std::printf("%s", v1::formatDiagnostic(displayPath, source, parseError.line,
-                                                   parseError.col, "错误：" + parseError.message)
-                                  .c_str());
-            return 1;
-        }
-        std::printf("%s", v1::dumpScene(scene, displayPath).c_str());
-        return 0;
-    }
-    if (!parsed) {
-        std::printf("%s", v1::formatDiagnostic(displayPath, source, parseError.line,
-                                               parseError.col, "错误：" + parseError.message)
-                              .c_str());
-        return 1;
-    }
-
     v1::LinkResult link;
     const bool linkOk = v1::linkScene(scene, link);
     std::printf("%s", v1::formatLinkReport(link, displayPath, &source).c_str());
     if (!linkOk) return 1;
+    if (opt.link) return 0;
 
     v1::PreparedScene prepared;
     v1::EvalReport prepareReport;
@@ -619,14 +605,111 @@ int runV1Source(const Options& opt, const Theme& theme, std::string source,
     return evalOk ? 0 : 1;
 }
 
-int runV1(const Options& opt, const Theme& theme) {
+// `.mfscene` 里出现 x 语句时给一条「改扩展名」的明确提示，
+// 而不是让 v1 parser 报「节点 let 后面要跟 {」。
+bool findXConstructLine(const std::string& source, int& line, int& col) {
+    std::size_t start = 0;
+    int ln = 1;
+    while (start <= source.size()) {
+        std::size_t end = source.find('\n', start);
+        if (end == std::string::npos) end = source.size();
+        std::size_t p = start;
+        while (p < end && (source[p] == ' ' || source[p] == '\t' || source[p] == '\r')) ++p;
+        if (p < end && source[p] != '#') {
+            const auto wordAt = [&](const char* w) {
+                const std::size_t n = std::strlen(w);
+                if (p + n > end || source.compare(p, n, w) != 0) return false;
+                return p + n == end || !(std::isalnum(static_cast<unsigned char>(source[p + n])) ||
+                                         source[p + n] == '_');
+            };
+            if (wordAt("let") || wordAt("fn") || wordAt("repeat")) {
+                line = ln;
+                col = static_cast<int>(p - start) + 1;
+                return true;
+            }
+        }
+        if (end == source.size()) break;
+        start = end + 1;
+        ++ln;
+    }
+    return false;
+}
+
+int runV1Source(const Options& opt, const Theme& theme, std::string source,
+                std::string displayPath) {
+    v1::Scene scene;
+    v1::ParseError parseError;
+    if (!v1::parseScene(source, scene, parseError)) {
+        std::printf("%s", v1::formatDiagnostic(displayPath, source, parseError.line,
+                                               parseError.col, "错误：" + parseError.message)
+                              .c_str());
+        return 1;
+    }
+    if (opt.ast) {
+        std::printf("%s", v1::dumpScene(scene, displayPath).c_str());
+        return 0;
+    }
+    return runV1Parsed(opt, theme, std::move(scene), source, displayPath);
+}
+
+int runV1File(const Options& opt, const Theme& theme) {
     std::string source;
     std::string error;
     if (!v1::loadSceneSource(opt.sceneFile, source, error)) {
         std::printf("%s\n", error.c_str());
         return 1;
     }
-    return runV1Source(opt, theme, std::move(source), opt.sceneFile);
+
+    if (!endsWithNoCase(opt.sceneFile, ".xmfscene")) {
+        if (opt.desugar) {
+            std::printf("错误：--desugar 只对 .xmfscene 有效（.mfscene 已经是脱糖后的样子）\n");
+            return 1;
+        }
+        int xLine = 0;
+        int xCol = 0;
+        if (findXConstructLine(source, xLine, xCol)) {
+            std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, xLine, xCol,
+                                                   "错误：let / fn / repeat 只在 .xmfscene 里能用"
+                                                   "（把文件改名成 .xmfscene，或删掉这一行）")
+                                  .c_str());
+            return 1;
+        }
+        return runV1Source(opt, theme, std::move(source), opt.sceneFile);
+    }
+
+    x::Scene parsed;
+    v1::ParseError parseError;
+    if (!x::parseX(source, parsed, parseError)) {
+        std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, parseError.line,
+                                               parseError.col,
+                                               "x 解析：" + parseError.message)
+                              .c_str());
+        return 1;
+    }
+
+    x::Result desugared;
+    if (!x::desugar(parsed, desugared)) {
+        for (const x::Diag& d : desugared.diags) {
+            std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, d.line, d.col,
+                                                   "x： " + d.message)
+                                  .c_str());
+        }
+        return 1;
+    }
+
+    if (opt.desugar) {
+        std::printf("%s", x::printScene(desugared.scene).c_str());
+        return 0;
+    }
+    if (opt.ast) {
+        std::printf("%s", v1::dumpScene(desugared.scene, opt.sceneFile).c_str());
+        return 0;
+    }
+    return runV1Parsed(opt, theme, std::move(desugared.scene), source, opt.sceneFile);
+}
+
+int runV1(const Options& opt, const Theme& theme) {
+    return runV1File(opt, theme);
 }
 
 // 帧节奏样张：用内置场景走同一条 v1 管线。
@@ -686,6 +769,24 @@ int execute(const Options& opt) {
         return renderPacingCard(opt, theme);
     }
 
+    // x 第一版只接「读 → 脱糖 → link / 求值 / 出图」；窗口和源码手术先不接，
+    // 免得它们把 x 源当成 m 解析（spec §10）。
+    const bool xScene = !opt.sceneFile.empty() && endsWithNoCase(opt.sceneFile, ".xmfscene");
+    if (xScene) {
+        if (opt.play) {
+            std::printf("错误：x 层第一版不支持 --play（先 --check / --desugar / --still）\n");
+            return 1;
+        }
+        if (opt.edit || !opt.editorShot.empty() || opt.editorSelfTest) {
+            std::printf("错误：x 层第一版不支持编辑器；先 --desugar 出来再编 m\n");
+            return 1;
+        }
+        if (!opt.setKey.empty() || !opt.setValueTarget.empty()) {
+            std::printf("错误：x 层第一版不支持 --set-key / --set-value（源码手术只认 m）\n");
+            return 1;
+        }
+    }
+
     // 播放器：**自己**读场景，读失败也开窗（画面里显示那条中文错误，改完按 R 重试）。
     if (opt.play) {
         PlayerOptions pop;
@@ -716,15 +817,11 @@ int execute(const Options& opt) {
         return 0;
     }
 
-    // --link：只链接、打印报告，不渲染
-    if (opt.link) {
-        std::string text;
-        const bool ok = v1::linkSceneFile(opt.sceneFile, text);
-        std::printf("%s", text.c_str());
-        return ok ? 0 : 1;
-    }
+    // --link 也走 runV1File：m 与 x 共用一条「解析/脱糖 → 链接」路径，
+    // 打印完报告就在 runV1Parsed 里提前返回，不进入 prepare / 渲染。
 
     if (opt.selftestV1) return v1::runSelfTest();
+    if (opt.selftestX) return runSelfTestX();
     if (opt.checkFixtures) return runCheckFixtures(opt, theme);
 
     // 编辑器（第 3 步）：读 / 改 / 截图都走 v1 前端（和播放器、导出同一个入口）。

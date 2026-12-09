@@ -15,6 +15,9 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 > 本文件里描述 v0.2 语法与那批样本的章节**只作历史记录**，不再可运行；
 > `docs\` 下那五份同理（v0.2 的规则 / 语义 / 教程，只留档）。
 > v1 的夹具现在 **46 个**（解析 / 链接 / 求值三层，全在 `scenes\errors\`）。
+> **x 层第一版（2026-12）**：`.xmfscene` 支持 `let` / 表达式 `fn` / `repeat`（计数 / 值列表 /
+> 体内局部 `let`），见 `design\x-layer-v1.md`；`--desugar` 出 m，`--selftest-x` 25 项。
+> 继承 / 节点宏 / 节点引用 / 编辑器里的 x 还没有。
 
 ---
 
@@ -36,7 +39,7 @@ projects\MorphFrame\
     slice-clip / slice-blur     裁剪（圆角/旋转/路径轮廓）与节点级模糊
     README.md                   ★ 支持表 + 命令速查（**从这里看"能写什么"**）
     errors\e01..e46.mfscene     46 个 v1 语法 / 链接 / 求值夹具，每个头部写 `# expect: 文案片段`
-    tangent.xmfscene / integral-x4.xmfscene / probes\*.xmfscene   旧 x 层方言样本（不是 .mfscene，v1 不读）
+    tangent.xmfscene / integral-x4.xmfscene / probes\*.xmfscene   旧 v0.2 x 方言样本（不是新 x v1；见 design\x-layer-v1.md）
   scenes\fx\fx01-glow.xmfscene  观赏性粒子：纯黑底 + 光斑 + 镜头光带（用 void 主题看）
   MorphFrame\                   ← VS 解决方案目录（工具集 v145 / C++20 / x64）
     MorphFrame.slnx
@@ -61,8 +64,9 @@ projects\MorphFrame\
         draw_list.hpp           绘制指令表（引擎唯一的美术接口，不含任何 Windows 类型）
         renderer_d2d.cpp/.hpp   Direct2D 离屏后端
         image_io.cpp/.hpp       WIC 写 PNG + 盒式降采样
-      scene\                    ★ 场景语言（**只剩 v1**；v0.2 前端已删）
+      scene\                    ★ 场景语言（v1 + x 层）
         v1\                     词法 / 语法 / 链接 / 求值 / 名字表 / 源码手术 / 自检
+        x\                      `.xmfscene`：x 词法 / 脱糖 / 打印器 / 自检（第一版）
     out\x64\<配置>\MorphFrame.exe
     obj\                        中间文件
 ```
@@ -136,6 +140,18 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 先**打乱顺序**渲一遍、再**升序**渲一遍，逐帧比像素哈希（直接对 BGRA 算，不经过 PNG）。
 任何跨帧状态（缓存、累积、随机数序列）都会让某一帧对不上。以后加特性先过它。
 
+**`.xmfscene`（x 层第一版）**：同语义 + 加载期糖；`--desugar` 展开成规范 m，
+`--check` / `--still` / `--scrub-check` / `--check-frames` 直接对 x 生效：
+
+```powershell
+& $exe design\x-layer\fourier-square.xmfscene --desugar | Out-File -Encoding utf8 out\fourier.mfscene
+& $exe design\x-layer\fourier-square.xmfscene --check
+& $exe --selftest-x                                   # x 前端自检（25 项）
+```
+
+`--play` / 编辑器 / `--set-value` 第一版不接 x：先 `--desugar` 出来再走 m。
+语法与决定见 `design\x-layer-v1.md`。
+
 ### 2. 双击进交互模式
 
 不带任何参数启动，就进一个提示符。**一行写的东西 = 命令行里 `MorphFrame.exe` 后面那串参数**
@@ -156,7 +172,7 @@ morphframe> exit
 
 三个补充：
 
-- **第一个词是场景文件**（`.mfscene`）时不用写 `--scene-file` —— 和命令行一样。
+- **第一个词是场景文件**（`.mfscene` / `.xmfscene`）时不用写 `--scene-file` —— 和命令行一样。
 - **`render` 前缀可省略**：`render --frame 12` 和 `--frame 12` 等价（旧习惯保留）。
 - 提示符自己的词只有 `help` / `?` / `version` / `exit` / `quit`；`#` 开头是注释，空行跳过。
   别的词一律报「不认识的命令」，不会去猜。
