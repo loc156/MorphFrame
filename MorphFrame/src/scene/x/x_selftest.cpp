@@ -159,8 +159,47 @@ void expectEvalOrigin() {
     fail("repeat 求值注记", "求值诊断里没有轮次注记");
 }
 
-void expectFmtIdempotent() {
-    std::string source;
+void expectInheritOverride() {
+    const std::string src =
+        "template panel rect (w = 100, h = 50, c = bgAlt) {\n"
+        "  .place.size = (w, h)\n"
+        "  .paint.color = c\n"
+        "}\n"
+        "inherit panel card (200, 100, accent) {\n"
+        "  .place.at = (0, 0)\n"
+        "  .paint.color = fg\n"
+        "}\n";
+    v1::ParseError perr;
+    x::Result r;
+    std::string error;
+    if (!parseAndDesugar(src, perr, r, error)) {
+        fail("inherit 覆盖", "解析/脱糖失败：" + error);
+        return;
+    }
+    v1::LinkResult link;
+    if (!v1::linkScene(r.scene, link)) {
+        fail("inherit 覆盖", "链接失败");
+        return;
+    }
+    if (r.scene.nodes.size() != 1) {
+        fail("inherit 覆盖", "节点数不是 1");
+        return;
+    }
+    const v1::Node& n = *r.scene.nodes[0];
+    if (n.attrs.size() != 3) {
+        fail("inherit 覆盖", "属性数 " + std::to_string(n.attrs.size()) + "，期望 3（覆盖不追加）");
+        return;
+    }
+    const v1::Attr* color = n.findAttr("paint.color");
+    if (color == nullptr || !color->value.expr || color->value.expr->kind != v1::ExprKind::Ident ||
+        color->value.expr->text != "fg") {
+        fail("inherit 覆盖", "paint.color 没有被 fg 覆盖");
+        return;
+    }
+    pass("inherit 覆盖");
+}
+
+void expectFmtIdempotent() {    std::string source;
     std::string error;
     if (!v1::loadSceneSource("design\\m-case\\fourier-square.mfscene", source, error)) {
         fail("--fmt 幂等", "读不出 m 参考：" + error);
@@ -362,6 +401,98 @@ int runSelfTestX() {
                     "}\n",
                     "repeat 第 1 轮，i=0");
     expectEvalOrigin();
+
+    // ---- template / inherit ----
+    expectOk("template 默认值",
+             "template panel rect (w = 100, h = 50, c = bgAlt) {\n"
+             "  .place.size = (w, h)\n"
+             "  .paint.color = c\n"
+             "}\n"
+             "inherit panel card { .place.at = (0, 0) }\n",
+             1);
+    expectOk("template 传参",
+             "template panel rect (w = 100, h = 50, c = bgAlt) {\n"
+             "  .place.size = (w, h)\n"
+             "  .paint.color = c\n"
+             "}\n"
+             "inherit panel card (200, 120, accent) { .place.at = (0, 0) }\n",
+             1);
+    expectOk("template 默认引用前参",
+             "template panel rect (w = 200, h = w / 2) {\n"
+             "  .place.size = (w, h)\n"
+             "  .paint.color = fg\n"
+             "}\n"
+             "inherit panel card { .place.at = (0, 0) }\n",
+             1);
+    expectError("template 缺参数",
+                "template panel rect (w) {\n"
+                "  .place.size = (w, 10)\n"
+                "  .paint.color = fg\n"
+                "}\n"
+                "inherit panel card { .place.at = (0, 0) }\n",
+                "缺参数");
+    expectError("template 多参数",
+                "template panel rect (w = 1) {\n"
+                "  .place.size = (w, 10)\n"
+                "  .paint.color = fg\n"
+                "}\n"
+                "inherit panel card (1, 2) { .place.at = (0, 0) }\n",
+                "最多");
+    expectError("template 前向",
+                "inherit panel card { .place.at = (0, 0) }\n"
+                "template panel rect (w = 1) {\n"
+                "  .place.size = (w, 10)\n"
+                "  .paint.color = fg\n"
+                "}\n",
+                "定义之前");
+    expectError("template 重名",
+                "template panel rect (w = 1) { .place.size = (w, 10) .paint.color = fg }\n"
+                "template panel rect (w = 1) { .place.size = (w, 10) .paint.color = fg }\n",
+                "重复");
+    expectError("template 参数遮蔽",
+                "template panel rect (t = 1) { .place.size = (t, 10) .paint.color = fg }\n",
+                "内置");
+    expectError("template 体子节点",
+                "template panel rect { text t { .place.at = (0, 0) .text = \"x\" "
+                ".paint.color = fg } }\n",
+                "只收属性");
+    expectError("inherit 缺名字",
+                "template panel rect (w = 1) { .place.size = (w, 10) .paint.color = fg }\n"
+                "inherit panel { }\n",
+                "实例节点名");
+    expectOk("inherit 在 repeat",
+             "template panel rect (w = 10, h = 10) {\n"
+             "  .place.size = (w, h)\n"
+             "  .paint.color = fg\n"
+             "}\n"
+             "repeat 2 as i {\n"
+             "  inherit panel card$i (10 + i, 10) { .place.at = (i * 20, 0) }\n"
+             "}\n",
+             2);
+    expectOk("inherit 子节点",
+             "template panel group (a = 1) {\n"
+             "  .place.at = (0, 0)\n"
+             "  .stack.alpha = a\n"
+             "}\n"
+             "inherit panel root {\n"
+             "  text t { .place.at = (0, 0) .format = \"{v}\" .value = 0 "
+             ".paint.color = fg }\n"
+             "}\n",
+             2);
+    expectOk("inherit 嵌套",
+             "template outer group (a = 1) {\n"
+             "  .place.at = (0, 0)\n"
+             "  .stack.alpha = a\n"
+             "}\n"
+             "template inner rect (w = 10) {\n"
+             "  .place.size = (w, w)\n"
+             "  .paint.color = fg\n"
+             "}\n"
+             "inherit outer root {\n"
+             "  inherit inner child (20) { .place.at = (10, 10) }\n"
+             "}\n",
+             2);
+    expectInheritOverride();
 
     expectFmtIdempotent();
     expectMRejectsDollar();

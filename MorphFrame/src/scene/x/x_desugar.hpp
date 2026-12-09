@@ -4,8 +4,8 @@
 // x_desugar.hpp —— `.xmfscene` → v1::Scene（design\x-layer-v1.md §8）
 // ===========================================================================
 //
-// 只做加载期展开：let 内联、fn 代入、repeat 克隆。产物是**普通 v1 AST**，
-// 之后走原有的 link / prepare / evaluate / render。
+// 只做加载期展开：let 内联、fn 代入、repeat 克隆、template / inherit 实例化。
+// 产物是**普通 v1 AST**，之后走原有的 link / prepare / evaluate / render。
 // ===========================================================================
 
 #include <string>

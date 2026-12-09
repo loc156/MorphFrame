@@ -109,15 +109,22 @@ struct Binding {
 };
 
 struct FnBinding;
+struct TemplateBinding;
 
 struct Scope {
     std::unordered_map<std::string, const Binding*> vars;
     std::unordered_map<std::string, const FnBinding*> fns;
+    std::unordered_map<std::string, const TemplateBinding*> templates;
 };
 
 struct FnBinding {
     const Stmt* decl = nullptr;
     Scope defScope;  // 定义处可见的绑定快照（只存指针，Binding 生命周期 >= 调用）
+};
+
+struct TemplateBinding {
+    const Stmt* decl = nullptr;
+    Scope defScope;  // 模板定义处可见的 let / fn / 模板快照
 };
 
 struct RepeatCtx {
@@ -163,6 +170,7 @@ private:
     bool defineLet(const Stmt& stmt, Scope& scope, bool local,
                    std::deque<Binding>& storage);
     bool defineFn(const Stmt& stmt, Scope& scope);
+    bool defineTemplate(const Stmt& stmt, Scope& scope);
 
     bool inlineExpr(const v1::Expr& e, const Scope& scope, int depth, v1::ExprPtr& out);
     bool inlineCall(const FnBinding& fn, const v1::Expr& call, const Scope& caller, int depth,
@@ -173,6 +181,9 @@ private:
 
     bool desugarRepeat(const Stmt& stmt, const Scope& scope, std::vector<v1::NodePtr>& target,
                        bool topLevel);
+    bool desugarInherit(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
+                        const std::string& origin, bool topLevel,
+                        std::vector<v1::NodePtr>& target);
     bool desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
                      const std::string& origin, bool topLevel,
                      std::vector<v1::NodePtr>& target);
@@ -183,7 +194,9 @@ private:
     Result& out_;
     std::deque<Binding> bindings_;  // 顶层 let 的稳定存储
     std::deque<FnBinding> fns_;     // 顶层 fn 的稳定存储
+    std::deque<TemplateBinding> templates_;  // 顶层 template 的稳定存储
     std::unordered_map<std::string, int> allNames_;  // 顶层 let/fn 名字 → 行
+    std::unordered_map<std::string, int> allTemplateNames_;  // 顶层模板名 → 行
     std::unordered_map<std::string, std::pair<int, int>> nodeNames_;
     std::unordered_set<std::string> forbidden_;
     int globalCount_ = 0;
@@ -203,6 +216,20 @@ bool Desugarer::run(const Scene& in) {
 bool Desugarer::precollect(const Scene& in) {
     for (const StmtPtr& stmt : in.stmts) {
         if (!stmt) continue;
+        if (stmt->kind == Stmt::Kind::Template) {
+            if (forbidden_.count(stmt->name) != 0) {
+                return fail(stmt->line, stmt->col,
+                            "模板名 " + stmt->name + " 是内置名/函数名/颜色角色");
+            }
+            const auto it = allTemplateNames_.find(stmt->name);
+            if (it != allTemplateNames_.end()) {
+                return fail(stmt->line, stmt->col,
+                            "模板名 " + stmt->name + " 重复定义（前一个在第 " +
+                                std::to_string(it->second) + " 行）");
+            }
+            allTemplateNames_.emplace(stmt->name, stmt->line);
+            continue;
+        }
         if (stmt->kind != Stmt::Kind::Let && stmt->kind != Stmt::Kind::Fn) continue;
         if (forbidden_.count(stmt->name) != 0) {
             return fail(stmt->line, stmt->col,
@@ -230,6 +257,14 @@ bool Desugarer::runTop(const Scene& in) {
             case Stmt::Kind::Fn:
                 if (!defineFn(*stmt, top)) return false;
                 break;
+            case Stmt::Kind::Template:
+                if (!defineTemplate(*stmt, top)) return false;
+                break;
+            case Stmt::Kind::Inherit:
+                if (!desugarInherit(*stmt, top, nullptr, /*origin=*/"",
+                                    /*topLevel=*/true, out_.scene.nodes))
+                    return false;
+                break;
             case Stmt::Kind::Repeat:
                 if (!desugarRepeat(*stmt, top, out_.scene.nodes, /*topLevel=*/true)) return false;
                 break;
@@ -248,6 +283,10 @@ bool Desugarer::defineLet(const Stmt& stmt, Scope& scope, bool local,
     if (forbidden_.count(stmt.name) != 0) {
         return fail(stmt.line, stmt.col,
                     "名字 " + stmt.name + " 是内置名/函数名/颜色角色，x 层不能遮蔽");
+    }
+    if (allTemplateNames_.count(stmt.name) != 0) {
+        return fail(stmt.line, stmt.col,
+                    "名字 " + stmt.name + " 和模板重名（x 层不混用两个名字空间）");
     }
     if (scope.vars.count(stmt.name) != 0 || scope.fns.count(stmt.name) != 0) {
         return fail(stmt.line, stmt.col, "名字 " + stmt.name + " 重复定义");
@@ -290,6 +329,10 @@ bool Desugarer::defineFn(const Stmt& stmt, Scope& scope) {
         return fail(stmt.line, stmt.col,
                     "名字 " + stmt.name + " 是内置名/函数名/颜色角色，x 层不能遮蔽");
     }
+    if (allTemplateNames_.count(stmt.name) != 0) {
+        return fail(stmt.line, stmt.col,
+                    "名字 " + stmt.name + " 和模板重名（x 层不混用两个名字空间）");
+    }
     if (scope.vars.count(stmt.name) != 0 || scope.fns.count(stmt.name) != 0) {
         return fail(stmt.line, stmt.col, "名字 " + stmt.name + " 重复定义");
     }
@@ -313,6 +356,48 @@ bool Desugarer::defineFn(const Stmt& stmt, Scope& scope) {
     fn.defScope = scope;
     fns_.push_back(std::move(fn));
     scope.fns[stmt.name] = &fns_.back();
+    return true;
+}
+
+bool Desugarer::defineTemplate(const Stmt& stmt, Scope& scope) {
+    if (forbidden_.count(stmt.name) != 0) {
+        return fail(stmt.line, stmt.col,
+                    "模板名 " + stmt.name + " 是内置名/函数名，x 层不能遮蔽");
+    }
+    if (scope.templates.count(stmt.name) != 0) {
+        return fail(stmt.line, stmt.col, "模板名 " + stmt.name + " 重复定义");
+    }
+    if (allNames_.count(stmt.name) != 0) {
+        return fail(stmt.line, stmt.col,
+                    "模板名 " + stmt.name + " 和 let / fn 重名（x 层不混用两个名字空间）");
+    }
+
+    if (stmt.paramDefaults.size() != stmt.params.size()) {
+        return fail(stmt.line, stmt.col, "内部错误：模板参数和默认值数量不一致");
+    }
+    std::unordered_set<std::string> seen;
+    for (std::size_t i = 0; i < stmt.params.size(); ++i) {
+        const std::string& p = stmt.params[i];
+        if (forbidden_.count(p) != 0) {
+            return fail(stmt.line, stmt.col,
+                        "模板参数 " + p + " 是内置名/函数名，x 层不能遮蔽");
+        }
+        if (!seen.insert(p).second) {
+            return fail(stmt.line, stmt.col, "模板参数 " + p + " 重复");
+        }
+        if (scope.vars.count(p) != 0 || scope.fns.count(p) != 0 ||
+            scope.templates.count(p) != 0 || allNames_.count(p) != 0) {
+            return fail(stmt.line, stmt.col,
+                        "模板参数 " + p + " 和已有的 let / fn / 模板重名（x 层不 shadow）");
+        }
+        (void)i;
+    }
+
+    TemplateBinding tb;
+    tb.decl = &stmt;
+    tb.defScope = scope;
+    templates_.push_back(std::move(tb));
+    scope.templates[stmt.name] = &templates_.back();
     return true;
 }
 
@@ -564,6 +649,139 @@ bool Desugarer::addName(const std::string& name, int line, int col) {
     return true;
 }
 
+bool Desugarer::desugarInherit(const Stmt& stmt, const Scope& scope, const RepeatCtx* rn,
+                               const std::string& origin, bool topLevel,
+                               std::vector<v1::NodePtr>& target) {
+    const auto it = scope.templates.find(stmt.base);
+    if (it == scope.templates.end()) {
+        const auto later = allTemplateNames_.find(stmt.base);
+        if (later != allTemplateNames_.end()) {
+            return fail(stmt.line, stmt.col,
+                        "模板 " + stmt.base + " 用在了定义之前（它定义在第 " +
+                            std::to_string(later->second) + " 行）");
+        }
+        return fail(stmt.line, stmt.col, "不认识的模板 " + stmt.base);
+    }
+    const TemplateBinding& tb = *it->second;
+    const Stmt& decl = *tb.decl;
+    if (decl.type == "global") {
+        return fail(stmt.line, stmt.col, "模板不能以 global 为基类型");
+    }
+    if (stmt.args.size() > decl.params.size()) {
+        return fail(stmt.line, stmt.col,
+                    "模板 " + decl.name + " 最多 " + std::to_string(decl.params.size()) +
+                        " 个参数，实际给了 " + std::to_string(stmt.args.size()));
+    }
+
+    std::vector<v1::ExprPtr> args;
+    args.reserve(stmt.args.size());
+    for (const v1::ExprPtr& arg : stmt.args) {
+        v1::ExprPtr a;
+        if (!inlineExpr(*arg, scope, 0, a)) return false;
+        args.push_back(std::move(a));
+    }
+
+    Scope paramScope = tb.defScope;
+    std::deque<Binding> params;
+    for (std::size_t i = 0; i < decl.params.size(); ++i) {
+        v1::ExprPtr value;
+        if (i < args.size()) {
+            value = cloneExpr(*args[i]);
+        } else if (decl.paramDefaults[i]) {
+            if (!inlineExpr(*decl.paramDefaults[i], paramScope, 0, value)) return false;
+        } else {
+            return fail(stmt.line, stmt.col,
+                        "继承 " + decl.name + " 缺参数 " + decl.params[i] + "（它没有默认值）");
+        }
+        Binding b;
+        b.kind = Binding::Kind::Expr;
+        b.expr = std::move(value);
+        b.line = stmt.line;
+        b.col = stmt.col;
+        params.push_back(std::move(b));
+        paramScope.vars[decl.params[i]] = &params.back();
+    }
+
+    std::string instanceOrigin = origin;
+    if (!instanceOrigin.empty()) instanceOrigin += "；";
+    instanceOrigin += "inherit " + stmt.base;
+
+    auto node = std::make_unique<v1::Node>();
+    node->type = decl.type;
+    node->line = stmt.line;
+    node->col = stmt.col;
+    node->origin = instanceOrigin;
+
+    if (stmt.name.empty()) {
+        return fail(stmt.line, stmt.col, "inherit 的实例节点必须有名字");
+    }
+    if (rn != nullptr) {
+        if (!expandName(stmt.name, *rn, stmt.line, stmt.col, node->name)) return false;
+    } else {
+        if (stmt.name.find('$') != std::string::npos) {
+            return fail(stmt.line, stmt.col, "节点名里的 $ 只能出现在 repeat 体内");
+        }
+        node->name = stmt.name;
+    }
+
+    // 模板体的属性：参数作用域；先放进去，等继承体覆盖。
+    for (const v1::Attr& attr : decl.attrs) {
+        v1::Attr a;
+        a.path = attr.path;
+        a.line = attr.line;
+        a.col = attr.col;
+        a.origin = instanceOrigin;
+        if (!inlineValue(attr.value, paramScope, 0, a.value)) return false;
+        node->attrs.push_back(std::move(a));
+    }
+
+    // 继承体的属性：调用处作用域；同路径替换，新路径追加。
+    for (const v1::Attr& attr : stmt.attrs) {
+        v1::Attr a;
+        a.path = attr.path;
+        a.line = attr.line;
+        a.col = attr.col;
+        a.origin = instanceOrigin;
+        if (!inlineValue(attr.value, scope, 0, a.value)) return false;
+        bool replaced = false;
+        for (v1::Attr& prev : node->attrs) {
+            if (prev.path == a.path) {
+                prev = std::move(a);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) node->attrs.push_back(std::move(a));
+    }
+
+    for (const StmtPtr& child : stmt.children) {
+        if (!child) continue;
+        if (child->kind == Stmt::Kind::Node) {
+            if (!desugarNode(*child, scope, rn, instanceOrigin, /*topLevel=*/false,
+                             node->children))
+                return false;
+        } else if (child->kind == Stmt::Kind::Repeat) {
+            if (!desugarRepeat(*child, scope, node->children, /*topLevel=*/false))
+                return false;
+        } else if (child->kind == Stmt::Kind::Inherit) {
+            if (!desugarInherit(*child, scope, rn, instanceOrigin, /*topLevel=*/false,
+                                node->children))
+                return false;
+        } else {
+            return fail(child->line, child->col, "inherit 体里不能有 let / fn");
+        }
+    }
+
+    if (nodeCount_ >= kMaxNodes) {
+        return fail(stmt.line, stmt.col, "展开后的节点超过 100000");
+    }
+    if (!addName(node->name, stmt.line, stmt.col)) return false;
+    ++nodeCount_;
+    (void)topLevel;
+    target.push_back(std::move(node));
+    return true;
+}
+
 bool Desugarer::desugarRepeat(const Stmt& stmt, const Scope& scope,
                               std::vector<v1::NodePtr>& target, bool topLevel) {
     if (stmt.body.empty()) {
@@ -675,9 +893,6 @@ bool Desugarer::desugarRepeat(const Stmt& stmt, const Scope& scope,
                 continue;
             }
             sawNode = true;
-            if (child->kind != Stmt::Kind::Node) {
-                return fail(child->line, child->col, "repeat 体里只能是局部 let 或节点");
-            }
             RepeatCtx rn;
             rn.indexName = stmt.indexName;
             rn.index = index;
@@ -687,7 +902,14 @@ bool Desugarer::desugarRepeat(const Stmt& stmt, const Scope& scope,
                 origin += "，" + stmt.valueName + "=" +
                           items[static_cast<std::size_t>(index)].text;
             }
-            if (!desugarNode(*child, iter, &rn, origin, topLevel, target)) return false;
+            if (child->kind == Stmt::Kind::Node) {
+                if (!desugarNode(*child, iter, &rn, origin, topLevel, target)) return false;
+            } else if (child->kind == Stmt::Kind::Inherit) {
+                if (!desugarInherit(*child, iter, &rn, origin, topLevel, target))
+                    return false;
+            } else {
+                return fail(child->line, child->col, "repeat 体里只能是局部 let 或节点");
+            }
         }
         if (!sawNode) {
             return fail(stmt.line, stmt.col, "repeat 体里没有节点（只有局部 let）");
@@ -750,6 +972,10 @@ bool Desugarer::desugarNode(const Stmt& stmt, const Scope& scope, const RepeatCt
                 return fail(child->line, child->col, "repeat 不能嵌套");
             }
             if (!desugarRepeat(*child, scope, node->children, /*topLevel=*/false))
+                return false;
+        } else if (child->kind == Stmt::Kind::Inherit) {
+            if (!desugarInherit(*child, scope, rn, origin, /*topLevel=*/false,
+                                node->children))
                 return false;
         } else {
             return fail(child->line, child->col, "节点里不能有 let / fn");

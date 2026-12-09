@@ -110,6 +110,9 @@ private:
     bool parseRepeatBody(Stmt& out);
     bool parseLet(StmtPtr& out, bool local);
     bool parseFn(StmtPtr& out);
+    bool parseTemplate(StmtPtr& out);
+    bool parseTemplateBody(Stmt& out);
+    bool parseInherit(StmtPtr& out, bool insideRepeat);
     bool parseAttr(Stmt& owner, v1::Attr& out);
     bool parseValue(v1::ValueSource& out);
     bool parseTable(v1::ValueSource& out);
@@ -172,6 +175,8 @@ bool Parser::parseTopStmt(StmtPtr& out) {
         if (word == "let") return parseLet(out, false);
         if (word == "fn") return parseFn(out);
         if (word == "repeat") return parseRepeat(out);
+        if (word == "template") return parseTemplate(out);
+        if (word == "inherit") return parseInherit(out, false);
     }
     return parseNode(out, false);
 }
@@ -181,7 +186,8 @@ bool Parser::parseNode(StmtPtr& out, bool insideRepeat) {
         return fail(peek(), std::string("这里要一个节点（以类型词开头），实际是 ") +
                                 v1::tokName(kind()));
     }
-    if (text() == "let" || text() == "fn" || text() == "repeat") {
+    if (text() == "let" || text() == "fn" || text() == "repeat" || text() == "template" ||
+        text() == "inherit") {
         return fail(peek(), "这里要一个节点，实际是 x 语句 " + text());
     }
 
@@ -228,6 +234,15 @@ bool Parser::parseNodeBody(Stmt& node, bool insideRepeat) {
             }
             if (word == "fn") {
                 return fail(peek(), "fn 只能写在顶层");
+            }
+            if (word == "template") {
+                return fail(peek(), "template 只能写在顶层");
+            }
+            if (word == "inherit") {
+                StmtPtr child;
+                if (!parseInherit(child, insideRepeat)) return false;
+                node.children.push_back(std::move(child));
+                continue;
             }
             if (word == "repeat") {
                 if (insideRepeat) {
@@ -276,8 +291,104 @@ bool Parser::parseLet(StmtPtr& out, bool local) {
     return true;
 }
 
-bool Parser::parseFn(StmtPtr& out) {
-    const v1::Token at = take();  // fn
+bool Parser::parseTemplate(StmtPtr& out) {
+    const v1::Token at = take();  // template
+    if (kind() != v1::Tok::Ident) return fail(peek(), "template 后面要跟模板名");
+    const v1::Token nameTok = take();
+    if (hasDollar(nameTok.text)) return fail(nameTok, "模板名里不能有 $");
+    if (kind() != v1::Tok::Ident) return fail(peek(), "模板名后面要跟基类型（rect / group / …）");
+    const v1::Token baseTok = take();
+    if (hasDollar(baseTok.text)) return fail(baseTok, "模板基类型里不能有 $");
+
+    auto stmt = std::make_unique<Stmt>();
+    stmt->kind = Stmt::Kind::Template;
+    stmt->name = nameTok.text;
+    stmt->type = baseTok.text;
+    stmt->line = at.line;
+    stmt->col = at.col;
+
+    if (accept(v1::Tok::LParen)) {
+        if (!accept(v1::Tok::RParen)) {
+            for (;;) {
+                if (kind() != v1::Tok::Ident) return fail(peek(), "模板参数要是一个名字");
+                const v1::Token p = take();
+                if (hasDollar(p.text)) return fail(p, "模板参数名里不能有 $");
+                stmt->params.push_back(p.text);
+                v1::ExprPtr def;
+                if (accept(v1::Tok::Assign)) {
+                    if (!parseExpr(def)) return false;
+                }
+                stmt->paramDefaults.push_back(std::move(def));
+                if (accept(v1::Tok::Comma)) continue;
+                if (accept(v1::Tok::RParen)) break;
+                return fail(peek(), "模板参数之间要写 ,，或者用 ) 收尾");
+            }
+        }
+    }
+
+    if (!expect(v1::Tok::LBrace, "一个 {")) return false;
+    if (!parseTemplateBody(*stmt)) return false;
+    out = std::move(stmt);
+    return true;
+}
+
+bool Parser::parseTemplateBody(Stmt& out) {
+    for (;;) {
+        if (accept(v1::Tok::RBrace)) return true;
+        if (kind() == v1::Tok::End) {
+            return fail(out.line, out.col, "模板体没有闭合（缺 }）");
+        }
+        if (kind() == v1::Tok::Dot) {
+            v1::Attr attr;
+            if (!parseAttr(out, attr)) return false;
+            out.attrs.push_back(std::move(attr));
+            continue;
+        }
+        return fail(peek(),
+                    "模板体第一版只收属性（.place.* / .paint.* …）；子节点和 let / repeat "
+                    "等下一批再加");
+    }
+}
+
+bool Parser::parseInherit(StmtPtr& out, bool insideRepeat) {
+    const v1::Token at = take();  // inherit
+    if (kind() != v1::Tok::Ident) return fail(peek(), "inherit 后面要跟模板名");
+    const v1::Token baseTok = take();
+    if (hasDollar(baseTok.text)) return fail(baseTok, "模板名里不能有 $");
+    if (kind() != v1::Tok::Ident) return fail(peek(), "模板名后面要跟实例节点名");
+    const v1::Token nameTok = take();
+    if (hasDollar(nameTok.text) && !insideRepeat) {
+        return fail(nameTok, "节点名里的 $ 只能出现在 repeat 体内（写成 name$i）");
+    }
+
+    auto stmt = std::make_unique<Stmt>();
+    stmt->kind = Stmt::Kind::Inherit;
+    stmt->base = baseTok.text;
+    stmt->type = baseTok.text;  // 只用于解析期错误文案；真实类型在脱糖时查模板
+    stmt->name = nameTok.text;
+    stmt->line = at.line;
+    stmt->col = at.col;
+
+    if (accept(v1::Tok::LParen)) {
+        if (!accept(v1::Tok::RParen)) {
+            for (;;) {
+                v1::ExprPtr arg;
+                if (!parseExpr(arg)) return false;
+                stmt->args.push_back(std::move(arg));
+                if (accept(v1::Tok::Comma)) continue;
+                if (accept(v1::Tok::RParen)) break;
+                return fail(peek(), "inherit 的参数之间要写 ,，或者用 ) 收尾");
+            }
+        }
+    }
+
+    if (!expect(v1::Tok::LBrace, "一个 {")) return false;
+    if (!parseNodeBody(*stmt, insideRepeat)) return false;
+    out = std::move(stmt);
+    return true;
+}
+
+bool Parser::parseFn(StmtPtr& out) {    const v1::Token at = take();  // fn
     if (kind() != v1::Tok::Ident) return fail(peek(), "fn 后面要跟函数名");
     const v1::Token nameTok = take();
     if (hasDollar(nameTok.text)) return fail(nameTok, "fn 的名字里不能有 $");
@@ -383,8 +494,15 @@ bool Parser::parseRepeatBody(Stmt& out) {
                 return fail(peek(), "repeat 体的局部 let 必须写在所有节点前面");
             }
             if (word == "fn") return fail(peek(), "fn 只能写在顶层");
+            if (word == "template") return fail(peek(), "template 只能写在顶层");
             if (word == "repeat") return fail(peek(), "repeat 不能嵌套");
             if (word == "global") return fail(peek(), "repeat 体里不能有 global");
+            if (word == "inherit") {
+                StmtPtr child;
+                if (!parseInherit(child, true)) return false;
+                out.body.push_back(std::move(child));
+                continue;
+            }
             StmtPtr child;
             if (!parseNode(child, true)) return false;
             out.body.push_back(std::move(child));

@@ -3,11 +3,13 @@
 > **状态**：第一版已实现（2026-12）：解析 / 脱糖 / `--desugar` / `--fmt` / `--selftest-x` /
 > `--check` / `--still` / `--scrub-check` / `--check-frames` 已通；验收样本 56 节点 /
 > 315 属性 / 30 帧表，0/3.5/7.5/9.5 四帧与 m 参考逐像素相同；repeat 诊断带
-> 「第 k 轮，i=…」。**没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
+> 「第 k 轮，i=…」。第二批的 **template / inherit（属性模板，带参数）** 也已落地。
+> **没有做**编辑器 / 播放器 / `--set-value` 的 x 接入（见 §13 的账）。
 >
 > 范围按 `design\m-case\FINDINGS.md` 的结论收窄：
-> 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表。
-> **不做**节点继承、节点宏、节点引用；这些留到第二批。
+> 只做 `let` / `fn`（表达式）/ `repeat` / `repeat` 体内的局部 `let` / 值列表，
+> 以及属性级 `template` / `inherit`（带参数和默认值）。
+> **不做**模板体子节点 / 模板继承模板 / 节点宏 / 节点引用；这些留到后面的批次。
 >
 > 依据：`design\m-case\fourier-square.mfscene`（437 行当前 m 案例）和
 > `design\m-case\FINDINGS.md`（痛点计数）。验收样本：
@@ -138,7 +140,39 @@ repeat harmonics as n, i {
 - 列表是只读的：没有 `list[i]`、没有 `map` / `filter` / 拼接；循环只由 `repeat` 提供。
 - 第一版不要求列表能作为属性值（m 的 `.points` / `.dash` 列表是另一条语法，不受影响）。
 
-## 7. 常量上下文
+## 6.5 `template` / `inherit`（第二批，属性模板）
+
+```text
+template <模板名> <基类型> [(p, q = 表达式, …)] {
+  .attr = 表达式/值源
+}
+inherit <模板名> <实例名> [(实参, …)] {
+  .覆盖属性 = …        # 按完整路径替换模板里的同名属性；新路径追加
+  子节点 / repeat / inherit
+}
+```
+
+- 模板体**第一版只收属性**：不收子节点、`let` / `fn` / `repeat` / `inherit`。
+  结构复用（模板体带子节点）留到下一批。
+- 模板是顶层声明；必须在 `inherit` 之前定义。模板名和 let/fn 不混用（同名报错）。
+- 参数是**裸名字**，只在模板体的属性表达式里可见；不能遮蔽内置名 / 顶层的 let/fn/模板。
+- `参数 = 默认值`：默认值可以引用前面的参数；没有默认值的参数必须在 `inherit` 里给。
+  实参按位置传，多给报错、少给报错（除非有默认值）。
+- `inherit` 的实例会展开成模板的**基类型**；实例名必须给，repeat 体内仍用 `$i`。
+- 模板属性先放，`inherit` 体的同名属性**替换**（不追加），新属性按书写顺序追加；
+  子节点从 `inherit` 体来（模板体没有子节点可以合并）。
+- 作用域：模板体看「定义处的 let/fn 快照 + 参数」；`inherit` 的覆盖属性 /
+  子节点看调用处的 let/fn，看不到模板参数。
+- `inherit` 可以写在顶层、节点体里、repeat 体里，也可以嵌套在另一个 `inherit` 体里。
+- 诊断：模板属性的错误带 `（inherit 模板名）`；在 repeat 里再叠一层
+  `（repeat 第 k 轮，i=…；inherit 模板名）`。属性行号指向模板声明处。
+- `--desugar` 只输出实例，不输出 `template` 声明。
+- 示例：`design\x-layer\template-card.xmfscene`。
+
+第一版没做：模板体子节点 / 结构继承、模板继承模板、命名实参、可变参数、
+unused 模板的函数体/默认值校验。
+
+
 
 - `@` 和 `over` 后面的表达式必须是常量：只允许数字字面量、常量 `let`、常量 `fn`、
   `pi` / `tau` / `e`、已替换的 `i` / `v`。
@@ -204,15 +238,17 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 2. 两份文件各自 `--check` 0 错、`--scrub-check 16` 通过、`--check-frames 20` 无运行期问题。
 3. `--desugar` 输出能重新 parse + link；`--fmt` 对 m 幂等（打印两次逐字节相同），
    x 上 `--fmt` 等价于 `--desugar`。
-4. `--selftest-x` 28 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
+4. `--selftest-x` 42 项：let 三种、fn 组合 / 常量上下文 / 参数个数 / 返回向量、repeat 计数 / 值列表 /
    列表 let / 局部 let / 名字模板 / 嵌套、`let` 不能跨行、m 仍拒绝 `$`、
-   repeat 的链接/求值轮次注记、`--fmt` 幂等。
-5. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
+   repeat 的链接/求值轮次注记、`--fmt` 幂等、template 默认值 / 传参 / 默认引用前参 /
+   缺参 / 多参 / 前向 / 重名 / 遮蔽、inherit 覆盖 / 子节点 / 嵌套 / repeat。
+5. 模板样例 `design\x-layer\template-card.xmfscene` 的 `--check` 0 错、`--still` 出图；
+6. 基线：Release + Debug、185 / 46 / 64 / editor-shot 全绿。
 
 ## 12. 明确不做（本批）
 
-- 节点继承 / 模板参数 / 节点宏 / `fn` 返回节点；
-- 节点引用 / 轨道引用（`A.at`）；
+- 模板体子节点 / 结构继承、模板继承模板、命名实参 / 可变参数；
+- 节点宏 / `fn` 返回节点；节点引用 / 轨道引用（`A.at`）；
 - 嵌套 `repeat`；`let` / `fn` 写在节点块里（顶层 + repeat 体局部 let 之外）；
 - 运行时变量、跨帧状态、语句级 `if`、别名（`&&` / `||`）、`include` / 多文件；
 - 把 `math` / `particles` / `glow` / `grid` / `curve` 复活成 x 糖（它们是核心或死词）；
@@ -228,12 +264,14 @@ x 错误额外带「x 层」标记；第一版核心错误借 x 的行列，但�
 4. `--desugar` + AST → m 打印器（优先级、帧表键括号、数字保源码文本）；`--fmt` 对 m 幂等；
 5. 统一入口 + 扩展名闸门（`.mfscene` 里写 let/fn/repeat 给「改扩展名」提示）；
 6. repeat 轮次诊断：展开节点的 `origin` 进 link / eval / prepare 的诊断文案；
-7. `--selftest-x` 28 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
+7. 第二批：template / inherit（属性模板 + 位置参数 + 默认值），模板体只收属性；
+8. `--selftest-x` 42 项 + 验收样本；`--check` / `--still` / `--scrub-check` /
    `--check-frames` / `--link` / `--ast` 对 x 生效。
 
 还没做（下一批）：
 
+- 模板体子节点 / 结构继承、模板继承模板、命名实参 / 可变参数；
 - `--play` / 编辑器 / `--set-key` / `--set-value` 的 x 接入；
-- 列表项的类型（现在只收数字）、unused fn 的函数体检查；
+- 列表项的类型（现在只收数字）、unused fn / 模板默认值的检查；
 - `scenes\errors-x\` 落盘夹具；
-- 第二批：节点继承 / 模板参数 / 节点宏 / 节点引用。
+- 节点宏 / 节点引用 / 轨道引用。

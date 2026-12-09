@@ -5,11 +5,11 @@
 // ===========================================================================
 //
 // x 的 m 部分（节点 / 属性 / 值源 / 表达式）直接复用 v1 的 AST；
-// 这一层只多出三种加载期语句：let / fn / repeat。
+// 这一层多出五种加载期语句：let / fn / repeat / template / inherit。
 //
-// 故意把三种语句塞进一个 Stmt（而不是 variant）：
+// 故意把它们塞进一个 Stmt（而不是 variant）：
 //   · 它们都只活到脱糖期，怎么好写怎么来；
-//   · 每种字段都很少，一个 fat struct 比「基类 + 四种派生」少一层间接。
+//   · 每种字段都很少，一个 fat struct 比「基类 + 五种派生」少一层间接。
 // 真正的语义在 x_desugar.cpp，这里只存"作者写了什么"。
 // ===========================================================================
 
@@ -26,22 +26,24 @@ struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
 struct Stmt {
-    enum class Kind : unsigned char { Let, Fn, Repeat, Node };
+    enum class Kind : unsigned char { Let, Fn, Repeat, Node, Template, Inherit };
 
     Kind kind = Kind::Node;
     int line = 0;
     int col = 0;
 
-    // ---- Let / 节点共用：名字 ----
+    // ---- Let / 节点 / 模板共用：名字 ----
     std::string name;
 
     // ---- Let ----
     v1::ValueSource value;  // 表达式 / 帧表 / 列表
     bool local = false;     // true = repeat 体内的局部 let
 
-    // ---- Fn ----
+    // ---- Fn / Template ----
     std::vector<std::string> params;
-    v1::ExprPtr fnBody;
+    v1::ExprPtr fnBody;  // Fn
+    // Template：每个参数一个默认值；没有默认值的参数是 nullptr。
+    std::vector<v1::ExprPtr> paramDefaults;
 
     // ---- Repeat ----
     // 三种形态：
@@ -55,8 +57,12 @@ struct Stmt {
     std::string indexName;           // i
     std::vector<StmtPtr> body;       // 局部 let + 节点
 
-    // ---- Node ----
+    // ---- Node / Template / Inherit ----
+    // Node：type 是节点类型；Template：type 是模板的基类型；
+    // Inherit：base 是模板名，type 只用于错误文案。
     std::string type;
+    std::string base;
+    std::vector<v1::ExprPtr> args;  // Inherit 的实参
     std::vector<v1::Attr> attrs;
     std::vector<StmtPtr> children;
 };

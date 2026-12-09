@@ -6,7 +6,8 @@
 //
 // 只做源文本 → x::Scene。**不脱糖、不查属性表、不求值**。
 // 复用 v1 lexer（allowDollar=true）和 v1 的表达式 AST；m 部分（节点 / 属性 /
-// 值源 / 帧表）的语法与 v1 一致，差别只在顶层和 repeat 体里多出 let / fn / repeat。
+// 值源 / 帧表）的语法与 v1 一致，差别只在顶层和 repeat 体里多出
+// let / fn / repeat / template / inherit。
 // ===========================================================================
 
 #include <string>
