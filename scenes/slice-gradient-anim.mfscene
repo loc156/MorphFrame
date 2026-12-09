@@ -1,8 +1,8 @@
 # ===========================================================================
 # 渐变**动画**样板（slice-gradient 是静态的，这条才会动）
 #
-#   MorphFrame.exe scenes\v1\slice-gradient-anim.mfscene --v1 --play
-#   MorphFrame.exe scenes\v1\slice-gradient-anim.mfscene --v1 --still 1.2 -o out\v1\ga-anim.png
+#   MorphFrame.exe scenes\slice-gradient-anim.mfscene --play
+#   MorphFrame.exe scenes\slice-gradient-anim.mfscene --still 1.2 -o out\v1\ga-anim.png
 #
 # 三件事：linear 的 gradientTo 在扫（方向随时间转）、radial 的圆心在绕圈 + 半径在呼吸、
 # 载体自己也在动（旋转 / 位移）—— 渐变是挂在**局部坐标**上的，所以它会跟着载体一起动。

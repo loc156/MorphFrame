@@ -1,7 +1,7 @@
 # ===========================================================================
 # 求值层第五片：stack.clip（§10）
 #
-#   MorphFrame.exe scenes\v1\slice-clip.mfscene --v1 --still 1.0 --theme deep -o out\v1\clip.png
+#   MorphFrame.exe scenes\slice-clip.mfscene --still 1.0 --theme deep -o out\v1\clip.png
 #
 # 三件事：圆角矩形当裁剪载体（圆角被保住）、**旋转过**的裁剪窗口（几何蒙版跟着转，
 # 不是轴对齐近似）、path 自己的轮廓当裁剪区。

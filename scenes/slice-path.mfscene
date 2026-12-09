@@ -1,7 +1,7 @@
 # ===========================================================================
 # 求值层第三片：path（点表 / 平滑 / progress / 虚线 / 箭头）
 #
-#   MorphFrame.exe scenes\v1\slice-path.mfscene --v1 --still 1.5 --theme deep -o out\v1\path.png
+#   MorphFrame.exe scenes\slice-path.mfscene --still 1.5 --theme deep -o out\v1\path.png
 #
 # 三个 path 各验一件事：
 #   wave —— 平滑开曲线 + progress 生长 + 末端 V 线箭头（附录 A·A5）

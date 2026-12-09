@@ -1,5 +1,11 @@
 # MorphFrame 场景语言教程
 
+> **v0.2 历史档（2026）**：这份教程讲的是**已经删掉的 v0.2 前端** —— 里面的语法、
+> 参数和示例场景都不再生效（`src\scene\scene_*` 的解析器 / 求值器、那批 v0.2 `.mfscene`
+> 都随「扔掉 v0.2」一起删了）。留着是因为「从空画布做到一张会动的图」这个过程仍然成立。
+> 现行规则：**[`design/mfscene-v1.md`](../design/mfscene-v1.md)**；
+> 能写什么、怎么跑：**[`scenes/README.md`](../scenes/README.md)**。
+
 > **这份是教程**：从一张空画布开始，一路做出会动、有标注、有数据的图。
 > 规则细节查 [`language-syntax.md`](language-syntax.md)（那是参考手册，不用先读）；
 > 语义和「为什么这样设计」查 [`scene-model.md`](scene-model.md)。

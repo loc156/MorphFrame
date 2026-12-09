@@ -1,7 +1,7 @@
 # ===========================================================================
 # 点函数（§9.3）：`.count` + `.point`，值里可以引用 `i`（序号）与 `u`（= i/(count-1)）
 #
-#   MorphFrame.exe scenes\v1\slice-path-fn.mfscene --v1 --still 1.0 --theme deep -o out\v1\pathfn.png
+#   MorphFrame.exe scenes\slice-path-fn.mfscene --still 1.0 --theme deep -o out\v1\pathfn.png
 #
 # 三个形状都是**算出来的**，不是手打的坐标：正多边形的齿轮、螺旋、以及一条用 u 做渐变的边。
 # `i` / `u` 只在这条 .point 的值里可见，写到别处会被类型检查抓住（§9.3）。

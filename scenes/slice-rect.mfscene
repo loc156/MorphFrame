@@ -2,9 +2,9 @@
 # v1 求值层的竖向切片：只有 global / group / rect
 #
 # 跑：
-#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --still 0.6 -o out\v1-slice.png
-#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --check
-#   MorphFrame.exe scenes\v1\slice-rect.mfscene --v1 --scrub-check 8
+#   MorphFrame.exe scenes\slice-rect.mfscene --still 0.6 -o out\v1-slice.png
+#   MorphFrame.exe scenes\slice-rect.mfscene --check
+#   MorphFrame.exe scenes\slice-rect.mfscene --scrub-check 8
 #
 # 这份文件故意只用这一片支持的东西；text / path / 渐变会报"未实现"，不静默忽略。
 # ===========================================================================

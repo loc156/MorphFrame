@@ -1,7 +1,7 @@
 # ===========================================================================
 # 求值层第四片：填充渐变（附录 A·A2）
 #
-#   MorphFrame.exe scenes\v1\slice-gradient.mfscene --v1 --still 0.6 --theme deep -o out\v1\grad.png
+#   MorphFrame.exe scenes\slice-gradient.mfscene --still 0.6 --theme deep -o out\v1\grad.png
 #
 # 三件事：linear 用 object 单位（单位空间映射到盒子）、radial 在非方盒上拉成椭圆、
 # 以及 user 单位（几何就是局部像素）。描边永远是纯色（A2）。

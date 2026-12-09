@@ -1,5 +1,11 @@
 # MorphFrame 场景语言（v0.2）
 
+> **v0.2 历史档（2026）**：这份是 v0.2 语法手册，**已被 `design\mfscene-v1.md` 取代**。
+> v0.2 前端（`src\scene\scene_*` 的词法 / 解析 / 表达式 / 求值）以及本文件描述的写法
+> 已经整个删掉；下面的属性表、表达式与报错文案**不再有任何代码对应**。
+> 现行规则看 **[`design/mfscene-v1.md`](../design/mfscene-v1.md)**，
+> 能写什么看 **[`scenes/README.md`](../scenes/README.md)**。
+
 > **语义看 [`scene-model.md`](scene-model.md)，这份只管「怎么写」和「报什么错」。**
 >
 > | 这份文档负责 | 不负责 |

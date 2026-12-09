@@ -1,7 +1,7 @@
 # ===========================================================================
 # 求值层第二片：rect / ellipse / line 都在用
 #
-#   MorphFrame.exe scenes\v1\slice-shapes.mfscene --v1 --still 0.5 --theme deep -o out\v1\shapes.png
+#   MorphFrame.exe scenes\slice-shapes.mfscene --still 0.5 --theme deep -o out\v1\shapes.png
 #
 # 圆沿椭圆轨道跑，两条准线 + 一条半径线跟着它转 —— 这一片能验证的全部东西都用上了：
 # 变换（组的 at + 子节点的表达式 at）、盒心 pivot、z 排序、alpha 沿树相乘、颜色角色。

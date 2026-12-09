@@ -35,7 +35,7 @@
 - 文档：`scenes\README.md` 改成 v1 的支持表；项目 README 顶部加迁移说明，v0.2 的教程章节
   标为"只作历史记录"。
 
-**还没做（按顺序）**：
+**按顺序做（三条全 ✅，M1 到此收口）**：
 
 1. ✅ 已做：夹具从 16 补到 **46**，覆盖解析 / 链接 / 求值三层；每个夹具头部写
    `# expect: 文案片段`，用 `--check-fixtures` 跑（级联判定：解析 → 链接 → 求值）。
@@ -61,6 +61,7 @@
        · `.xmfscene` 的 x 层（`let` / `repeat` / `fn`）不能进编辑器了：它不在 v1 里；
        · `editor.cpp` 里两个 `*Impl`（命令行版文本手术）已被 `v1_surgery` 取代，
          留着只因为视图模型还在用 `scene::` 那几个 struct，第 ③ 段连 `scene_*` 一起删。
+          **✅ 第 3 段已删**（`8071df5`）。
      - **下面这段是 2026-12 的摸底与推荐做法**（已按它做完，留着当依据，别再从零估）：
        - 耦合面一共约 **130 处**（`scene::NodeDecl` 20 / `TokKind` 13 / `PropDecl` 11 /
          `SceneDecl` 11 / `Value` 8 / `parseSceneText` 7 / `Keyframe` 5 / 补全名字表 9 …），
@@ -82,8 +83,19 @@
             函数名 / 内建值名）。
        - 做完 ③ 才有可能：删 `scene_*` 的解析器与求值器（视图模型那几个 struct 会被编辑器
          继续用，所以它们要**改名搬进编辑器自己的头**，不算"留着 v0.2"）。
-3. 删掉 v0.2 前端代码（`scene_*`：词法 / 解析 / 求值 / 场景模型），以及只在它上面成立的
-   `--selftest`。**这三件事做完，才算真正"扔掉 v0.2"**。
+3. ✅ 已做（2026-12，三个提交）：删掉 v0.2 前端代码（`scene_*`：词法 / 解析 / 求值 / 场景模型）。
+   - ① `94ccd88` 视图模型挑出来、改名 `scene::` → `ed::`、搬进 `src\editor_model.hpp`
+     （NodeDecl / PropDecl / Track / Keyframe / Value / ValueKind / Ease / WidthRole / ColorRole /
+     SceneDecl / EvalStats / Token / TokKind / Diag）；编辑器从此不 include 任何 `scene_*`，
+     只剩 `scene\v1\*`。没搬的（FontRole、采样、文字模板、诊断排版、角色解析）和几个在编辑器里
+     恒为空的字段，逐条记在那个文件的头注释里。
+   - ② `fb074b9` 播放器删掉 v0.2 分支：`loadScene` / `evaluateFrame` 只剩 v1 一条路，
+     `useV1` 与 `--v1` 兼容开关一起退休。
+   - ③ `8071df5` 删 `scene_lexer / scene_parser / scene_expr / scene_formula / scene_eval`
+     与 `scene_types.hpp`（6160 行），vcxproj 同步；`editor.cpp` 里那两个 `*Impl` 同批删掉。
+   - **这三件事做完，才算真正"扔掉 v0.2"** —— 现在 `src\scene\` 下只剩 `v1\`。
+     `--selftest`（v0.2 前端自检）早就随它的场景一起删了；现在的守门人是
+     `--selftest-v1`（164 项）+ `--check-fixtures`（46）+ `--editor-selftest`（61）。
 
 **注意**：`scenes\*.xmfscene`（x 层方言：tangent / integral-x4 / probes / fx）没动 ——
 它们不是 `.mfscene`，v1 也读不了；x 层仍然不在范围内。

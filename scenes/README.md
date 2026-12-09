@@ -1,7 +1,8 @@
 # `scenes\` —— v1 语法的样例与错误夹具
 
-这些文件是 **v1 语法**（`design\mfscene-v1.md`），不是旧的 v0.2。
-所以旧的 `--check` / 渲染入口**不认它们**（§16：旧语法整体作废）——现在只有两个入口：
+这些文件是 **v1 语法**（`design\mfscene-v1.md`）。v0.2 前端已经全部删掉（编辑器迁移第 3 段）：
+`--check` / `--play` / 出图 / 出片 / 编辑器现在**都走 v1**，没有方言开关可选。
+常用命令：
 
 ```powershell
 $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
@@ -17,7 +18,8 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe --check-fixtures                                        # 跑 errors\ 下的夹具（46 条诊断回归）
 & $exe scenes\slice-path.mfscene --check-frames 60             # 沿时间轴扫 60 帧，只报运行期错误
 & $exe scenes\slice-path.mfscene --filmstrip 6 -o out\v1\strip.png       # 联系表（一屏看完）
-# 注意：`--play` 预览窗还只认 v0.2 场景，v1 的预览没接。
+# 预览窗也是 v1；含 blur 的场景在窗里同样走设备上下文后端
+& $exe scenes\slice-blur.mfscene --play
 ```
 
 `--ast` / `--link` 的判据是**进程退出码**：0 = 通过，1 = 有错（打印 `路径:行:列` + 以出错列为中心的源窗口）。
@@ -41,7 +43,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 
 ## 求值层的样例分片
 
-`slice-rect` / `slice-shapes` / `slice-text` / `slice-path` / `slice-path-fn` / `slice-arc` / `slice-gradient` / `slice-clip` / `slice-blur` 九个文件各只用一个子集，
+`slice-rect` / `slice-shapes` / `slice-text` / `slice-path` / `slice-path-fn` / `slice-arc` / `slice-gradient` / `slice-gradient-anim` / `slice-clip` / `slice-blur` 十个文件各只用一个子集，
 是"v1 真的能出一帧图"的证据，也是 `--scrub-check` 的夹具。
 
 **求值层支持**（其余一律报「提示：还没实现」，不静默少画）：
@@ -60,15 +62,18 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 | 颜色 | 六个颜色角色 → 宿主主题（`bgAlt` 取主题的 `surface`）；**角色名在表达式里是真颜色**，可 `.r/.g/.b/.a` 取分量（0..1），可 `==` / `!=` 比较 |
 | 字体 | `body` / `mono` 两个角色 → 主题里的族名 |
 
-**`blur` 的后端**：场景里写过 `stack.blur`，出图 / 出片就整片走设备上下文后端
-（`D3D11 → ID2D1DeviceContext`，D1 账单的前两条已付）。**预览没付第三条账单**：
-`--play` 仍走老后端，所以 **blur 在预览窗里看不到**，出图和出片才有。
+**`blur` 的后端**：场景里写过 `stack.blur`，出图 / 出片**和预览**就整片走设备上下文后端
+（`D3D11 → ID2D1DeviceContext`，D1 三条账单都已付）。预览窗里那张图因此多一次 CPU 往返
+（D1 实测 2–8ms/帧），换来「窗口里看到的」和「导出那张」是同一张。
 
 **还没做**：`math` / `particles`、`path` 的点函数 `.point(i)`（§13.9 仍悬挂）。
 
 `line` 上**没有**渐变属性（G8 已收口：渐变只给填充，而 line 只有墨；要渐变就画一条 path）。
 
-## `errors\` —— 16 条错误夹具（exit 1）
+## `errors\` —— 46 条夹具（exit 1）
+
+每个文件头部一行 `# expect: 文案片段`，`--check-fixtures` 按**级联判定**跑
+（解析 → 链接 → 求值，哪一层先拦下来就算哪一层通过）。三段各管一层：
 
 | 文件 | 在验哪一条 |
 |---|---|
@@ -88,6 +93,36 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 | `e14-unclosed` | §3 节点块必须闭合 |
 | `e15-vec3` | §7.1 向量只有两个分量 |
 | `e16-junk-after-value` | 值的边界（漏运算符） |
+| `l17-unknown-node` | §9.1 不认识的节点类型（附候选清单） |
+| `l18-dead-word` | §D3 `glow` 是 v1 删掉的词：报「不认识」，但附一句「改用 stack.blur」 |
+| `l19-reserved-math` | §11 `math` 认识但未实现（和「不认识」分开报） |
+| `l20-reserved-particles` | §11 `particles` 认识但未实现 |
+| `l21-unknown-attr` | §9.2 不认识的属性（`paint.*`） |
+| `l22-text-no-stroke` | §B1 `text` 没有 `paint.stroke` ——「不认识的属性（text 没有它）」+ 文字只有墨 |
+| `l23-group-no-clip` | §10 `group` 没有 `stack.clip`（裁剪载体得是 `rect` / `path`） |
+| `l24-type-vector` | §5.2 `place.size` 要向量，给了标量 |
+| `l25-type-color` | §5.2 `paint.color` 要颜色角色，给了数字 |
+| `l26-enum-word` | §5.2 枚举词不认识（`rounded`） |
+| `l27-width-no-stroke` | §9.2 写了 `paint.width` 却没有 `paint.stroke` |
+| `l28-no-paint` | §9.2 面形（`rect`）既没填充也没描边 |
+| `l29-color2-no-mode` | §A2 给了 `paint.color2` 却没选渐变模式 |
+| `l30-linear-no-geom` | §A3 linear 渐变缺几何（`gradientFrom` / `gradientTo`） |
+| `l31-stray-geom` | §A3 没有渐变却给了渐变几何属性 |
+| `l32-text-both` | §9.2 `text` 与 `format` 只能二选一 |
+| `l33-valign-no-size` | §9.2 写了 `type.valign` 却没有盒子尺寸 |
+| `l34-points-and-count` | §9.3 `points` 与 `count` 互斥 |
+| `l35-point-no-count` | §9.3 `.point` 要配 `.count` |
+| `l36-count-no-point` | §9.3 `.count` 要配 `.point` |
+| `l37-i-scope` | §9.3 `i` 只在 `.point` 里有效 |
+| `l38-len-scope` | §13.11 `len` 只在 `path` 里有效 |
+| `l39-dash-odd` | §13.10 dash 图案要有偶数个长度 |
+| `l40-dash-vector-item` | §13.10 dash 列表里每一项要是数 |
+| `l41-conic` | §A3 `gradient = conic` 还没实现（认识但未实现） |
+| `l42-arrow-triangle` | §A5 `arrow = triangle` 还没实现 |
+| `v43-count-low` | 求值期 `.count` 要 ≥2 的整数 |
+| `v44-sqrt-domain` | 求值期 `sqrt` 的参数不能是负数 |
+| `v45-div-zero` | 求值期除零是硬错误 |
+| `v46-point-non-vector` | 求值期 `.point` 的值要是向量 |
 
 ## 解析 / 链接 / 求值期发现的规格缺口
 

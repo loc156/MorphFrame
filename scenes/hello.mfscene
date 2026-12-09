@@ -1,10 +1,11 @@
 # ===========================================================================
 # v1 语法样例 —— 目标是「每条语法规则至少出现一次」，用 --ast 验：
 #
-#   MorphFrame.exe scenes\v1\hello.mfscene --ast
+#   MorphFrame.exe scenes\hello.mfscene --ast
 #
-# 注意：这份文件是 **v1 语法**，旧的 `--check` / 渲染路径还不认它（那套前端是 v0.2，
-# 见 mfscene-v1.md §16「旧语法整体作废」）。所以现在它只过 --ast。
+# 注意：这份文件走 v1（现在只有这一条前端），--ast / --link / --check / 出图都能过：
+#   MorphFrame.exe scenes\hello.mfscene --link
+#   MorphFrame.exe scenes\hello.mfscene --check
 # ===========================================================================
 
 # ---- §4 global：属性只有 canvas / duration，空块也合法，位置任意 ----

@@ -7,11 +7,14 @@ C++ 写的动画引擎 + 脚本语言。目标：**科普向的数学动画**和
 PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都通；编辑器（第 3 步）已经是
 **文本编辑器 + 可开关的数据视图 + 命令栏**（`--edit`）。
 
-> **迁移状态**：`.mfscene` 的唯一前端现在是 **v1**（解析 → 链接 → 求值 → 出图 / 出片 / 校验），
-> 规则见 `design\mfscene-v1.md`，能写什么见 `scenes\README.md`。v0.2 前端已**冻结**：
-> 它的场景（poster / wave / freefall / tangent / book / selfcheck）和 39 个错误夹具已删除，
-> 本文件里描述 v0.2 语法与那批样本的章节**只作历史记录**，不再可运行。
-> v1 的夹具目前只有 16 个，会一点一点补。
+> **迁移状态（2026，已收口）**：`.mfscene` 的唯一前端是 **v1**（解析 → 链接 → 求值 → 出图 /
+> 出片 / 校验），规则见 `design\mfscene-v1.md`，能写什么见 `scenes\README.md`。
+> **v0.2 前端已经删掉**（编辑器迁移第 3 段）：它的场景（poster / wave / freefall / tangent /
+> book / selfcheck）、39 个错误夹具、`src\scene\scene_*` 的解析器与求值器都不在了；
+> `--v1` 兼容开关也一起退休 —— 现在没有第二条路可选。
+> 本文件里描述 v0.2 语法与那批样本的章节**只作历史记录**，不再可运行；
+> `docs\` 下那五份同理（v0.2 的规则 / 语义 / 教程，只留档）。
+> v1 的夹具现在 **46 个**（解析 / 链接 / 求值三层，全在 `scenes\errors\`）。
 
 ---
 
@@ -21,9 +24,9 @@ PNG、MP4、命令行/交互/批处理、`.mfscene` 场景文件、播放器都�
 projects\MorphFrame\
   README.md                     ← 本文件
   docs\
-    tutorial.md                 ★ 面向使用者的教程（从零做到一张会动的图，**从这里开始**）
-    scene-model.md              场景语义（帧号 → DrawList 的纯函数；已敲定清单在第 18 节）
-    language-syntax.md          ★ 场景语言正式规则（词法 / 语句 / 属性表 / 表达式 / 报错文案）
+    tutorial.md                 ★ 面向使用者的教程（**v0.2，历史档**：代码已删，只留过程记录）
+    scene-model.md              场景语义（v0.2 那套实现的设计稿；§1 / §12 的纯函数约定仍然成立）
+    language-syntax.md          ★ v0.2 语法手册（**历史档**：现行规则见 design\mfscene-v1.md）
     handwriting-probes.md       ★ 手写探针的目标清单（P1~P6：用真场景逼出下一批语法）
   scenes\                       ← **v1 语法的样例与夹具**（`.mfscene` 现在只走 v1）
     hello.mfscene               全语法样例：所有节点类型 + 一切能写的属性
@@ -32,7 +35,7 @@ projects\MorphFrame\
     slice-gradient / slice-gradient-anim       渐变（linear / radial × object / user）
     slice-clip / slice-blur     裁剪（圆角/旋转/路径轮廓）与节点级模糊
     README.md                   ★ 支持表 + 命令速查（**从这里看"能写什么"**）
-    errors\e01..e16.mfscene     16 个 v1 语法夹具，每个对应一条报错文案
+    errors\e01..e46.mfscene     46 个 v1 语法 / 链接 / 求值夹具，每个头部写 `# expect: 文案片段`
     tangent.xmfscene / integral-x4.xmfscene / probes\*.xmfscene   旧 x 层方言样本（不是 .mfscene，v1 不读）
   scenes\fx\fx01-glow.xmfscene  观赏性粒子：纯黑底 + 光斑 + 镜头光带（用 void 主题看）
   MorphFrame\                   ← VS 解决方案目录（工具集 v145 / C++20 / x64）
@@ -48,20 +51,18 @@ projects\MorphFrame\
       theme.cpp/.hpp            三套视觉主题（paper / deep / misreg）
       export_mf.cpp/.hpp        MediaFoundation 写 MP4（H.264）
       player.cpp/.hpp           ★ 第 2 步：预览窗口（播放/逐帧/拖进度条/重读/换主题）
-      editor.hpp                编辑器对外的四个入口（开窗 / 截屏 / 自检 / 文本手术）
+      editor.hpp                编辑器对外的入口（开窗 / 截屏 / 自检 / 两条文本手术）
       editor_internal.hpp       编辑器的状态 + 自由布局（停靠槽 / 分隔条）+ 两半之间的约定
+      editor_model.hpp          编辑器的**视图模型**（值 / 轨道 / 节点 / token）—— 不是场景语言
+      editor_scene.hpp/.cpp     适配层：v1 语法树 → 视图模型，兼 v1 词法 → 编辑器 token
       editor.cpp                ★ 第 3 步：窗口 / 键鼠 / 文本手术 / `:` 命令 / 补全
       editor_views.cpp          ★ 第 3 步：布局 + 五个视图的画法 + 命中测试
       render\
         draw_list.hpp           绘制指令表（引擎唯一的美术接口，不含任何 Windows 类型）
         renderer_d2d.cpp/.hpp   Direct2D 离屏后端
         image_io.cpp/.hpp       WIC 写 PNG + 盒式降采样
-      scene\                    ★ 场景语言（词法 / 语法+链接 / 求值）
-        scene_types.hpp         值 / 轨道 / AST / 诊断 / 文字模板 / 采样
-        scene_expr.cpp/.hpp     表达式：AST / 类型检查 / 求值 / 定义域错误
-        scene_lexer.cpp/.hpp    词法
-        scene_parser.cpp/.hpp   语法 + 链接（属性表在这里）
-        scene_eval.cpp/.hpp     求值：场景 + 帧号 → DrawList
+      scene\                    ★ 场景语言（**只剩 v1**；v0.2 前端已删）
+        v1\                     词法 / 语法 / 链接 / 求值 / 名字表 / 源码手术 / 自检
     out\x64\<配置>\MorphFrame.exe
     obj\                        中间文件
 ```
@@ -208,7 +209,7 @@ morphframe> exit
 | `Esc` | 关窗 |
 
 窗口里画的东西和 `-o x.png` 导出的**是同一套绘制指令**：每帧都是
-`evaluateScene → DrawList → Renderer::drawWindow`，和导出共用 `paint()`。
+`v1::evaluateFrame → DrawList → Renderer::drawWindow`，和导出共用 `paint()`。
 场景有语法/运行期错误时，那条中文错误会显示在画面里，窗口不会崩——改好按 `R` 就行。
 
 > 这个窗口是**播放器，不是运行时**（`scene-model.md` §12）：场景里没有交互，
@@ -217,10 +218,11 @@ morphframe> exit
 ### 4.5 开编辑器（第 3 步：文本编辑器 + 可开关的视图）
 
 ```powershell
-& $exe scenes\slice-path.mfscene --set-value grow.paint.stroke accent2   # 改一个值（只动源码那一段）
-& $exe scenes\slice-path.mfscene --set-key dash.paint.dashOffset 1 1.5     # 挪一个关键帧
-& $exe scenes\tangent.xmfscene --editor-shot out\ui.png --frame 300 --theme paper   # 无头出图
-& $exe scenes\tangent.xmfscene --editor-selftest       # 自检：打字 / 撤销 / 补全 / 未闭合错误
+& $exe scenes\slice-path.mfscene --set-value wave.paint.stroke accent2   # 改一个值（只动源码那一段）
+& $exe scenes\slice-path.mfscene --set-value wave.place.at "(-250, -120)"  # 改向量
+& $exe scenes\slice-path.mfscene --set-key box.paint.dashOffset 1 1.5     # 挪一个关键帧
+& $exe scenes\hello.mfscene --editor-shot out\ui.png --frame 0 --theme paper   # 无头出图
+& $exe scenes\hello.mfscene --editor-selftest          # 自检：打字 / 撤销 / 补全 / 未闭合错误
 ```
 
 **打开是一个文本编辑器**（词法着色 + 行号 + 补全），不是一上来铺满五个窗格。
@@ -229,7 +231,7 @@ morphframe> exit
 | 视图 | 命令里的名字 | 里面是什么 |
 |---|---|---|
 | **文本** | `text` | 场景源码：词法着色、行号、光标、补全浮层 |
-| 画面 | `preview` | `evaluateScene` 出来的同一张 DrawList |
+| 画面 | `preview` | `v1::evaluateFrame` 出来的同一张 DrawList |
 | 节点 | `tree` | 节点树（点一行 = 选中） |
 | 数据 | `inspector` | 轨道 / 节点表 / 体检（内部三块 tab） |
 | 控制台 | `console` | `:` 命令 + 输出 —— **所有设置都在这里**，没有菜单栏 |
@@ -359,10 +361,12 @@ morphframe> exit
 
 - **轨道**：选中节点的属性轨道，关键帧按 `time*fps` 落在和播放头**同一把尺子**上；
   表达式属性显示「源码第 N 行」，常量直接显值；
-- **节点表**：本帧每条指令**归因到节点**（`EvalStats`），按指令数降序 + 占比条 ——
-  一眼看到「谁把这一帧撑大了」。fx02 实测：`swirl` 4800 / `sparks` 1200 / 四个 glow 各 1，
-  合计 6004，和 `--check` 报的指令数一致。统计是**求值顺手记的**，所以预览关着的时候
-  这一栏写的是「预览关着，本帧没求值」——不显示一个假的 0（`:check` 会现算一帧）；
+- **节点表**：本帧的**总指令数**（`v1::EvalStats` 只给总数）+ 节点清单（没有归因时按声明顺序，
+  有归因才按指令数降序）——
+  v1 的求值**还没有「这条指令归哪个节点」的账**，所以这一栏按「没有归因」显示（标题写明、
+  每行 `—`），不假装每个节点都是 0 条。归因是第 2 段账上记着的那一笔，还没接；
+  统计是**求值顺手记的**，所以预览关着的时候这一栏写的是「预览关着，本帧没求值」——
+  不显示一个假的 0（`:check` 会现算一帧）；
 - **体检**：解析期**管不到**的可以清理项 —— `visible: off`、`alpha` 恒为 0/1、
   轨道超出时长、整条轨道值不变、节点数 > 300。只报真能被解析器放行的东西
   （「只有 1 个关键帧」「节点重名」都是链接期错误，不需要体检）。
@@ -372,10 +376,10 @@ morphframe> exit
 改完必须还能解析（越序会报「上一帧在 5 秒，这一帧在 4 秒」并自动放弃），
 所以磁盘上的文件永远合法。
 
-> 同一套操作也能从命令行跑（和窗口里是**同一个函数**）：
-> `& $exe --scene-file scenes\tangent.xmfscene --set-key title.alpha 0 1.5`（改时间）
-> `& $exe --scene-file scenes\tangent.xmfscene --set-value title.color accent2`（改常量值）
-> `& $exe --scene-file scenes\tangent.xmfscene --set-value title.at "(140, 70)"`（改向量）
+> 同一套操作也能从命令行跑（和窗口里走**同一条 v1 源码手术**，认多级属性路径 / 帧表 / 列表）：
+> `& $exe --scene-file scenes\slice-path.mfscene --set-key box.paint.dashOffset 1 1.5`（改时间）
+> `& $exe --scene-file scenes\slice-path.mfscene --set-value wave.paint.stroke accent2`（改常量值）
+> `& $exe --scene-file scenes\slice-path.mfscene --set-value wave.place.at "(-250, -120)"`（改向量）
 > 改完再改回去，文件逐字节还原（验收就是这么做的）。
 
 底部那条是**帧开销热条**：沿时间轴采 24 个点（每个心跳算一个，开窗不卡），
@@ -383,7 +387,7 @@ morphframe> exit
 
 界面规则：纸面底 + 实心面板 + 只画横分隔线；墨色三级 + **一个强调色**（给播放头**和文本光标**——
 它们都是「此刻的焦点」）；数字一律等宽；字宽用 `measureText` 量（等宽区量一次、逐段累计），不猜。
-**全部是 DrawList**，没有 UI 框架，也没有第二个渲染器 —— 中间的画面就是 `evaluateScene` 按预览矩形
+**全部是 DrawList**，没有 UI 框架，也没有第二个渲染器 —— 中间的画面就是 `v1::evaluateFrame` 按预览矩形
 算出来、再整体平移过去的（`DrawList::translateAll`），所以它和导出、播放器是同一套绘制指令。
 
 > 编辑器的边界还是那条（`scene-model` §12）：**窗口是播放器，不是运行时**。播放头是
@@ -392,12 +396,18 @@ morphframe> exit
 
 ---
 
-## 场景语言（v0.2）
+## 场景语言（v0.2，**历史档：代码已删，只剩下面这段记录**）
+
+> 这一节及其后到「主题与版式」之前的内容，描述的是**已经不存在的 v0.2 前端**：
+> `src\scene\scene_*` 的解析器 / 求值器和那批 `.mfscene` 场景在编辑器迁移第 3 段一起删了。
+> 现在的语法看 **[`design/mfscene-v1.md`](design/mfscene-v1.md)**，能写什么看
+> **[`scenes/README.md`](scenes/README.md)**。留着这段是因为它记下了当时的取舍
+> （为什么没有「动画对象」、为什么表达式不是脚本语言），这些结论在 v1 里仍然成立。
 
 正式规则在 **[`docs/language-syntax.md`](docs/language-syntax.md)**（词法、语句形状、
 属性表、每类错误的中文文案）。语义在 [`docs/scene-model.md`](docs/scene-model.md)。
 **第一次上手先读 [`docs/tutorial.md`](docs/tutorial.md)** —— 那份是教程（从零做到一张会动的图），
-这份是手册。
+这份是手册。**这两份都是 v0.2 的**，读的时候把语法换成 `mfscene-v1.md` 的。
 
 十分钟能读完的形状：
 
@@ -674,9 +684,8 @@ text readout at (1268, 548) size (500, 56) format "{v:.2f} m" font-size 40 font 
 
 ## 还没做
 
-**场景语言**：
+**场景语言**（v1 的口径；v0.2 那套已在迁移里删掉）：
 
-- **折线 `path`**（手写点表 / 贝塞尔控制点）：`curve` 用参数方程绕过去了，要给一串具体坐标得先有列表字面量
 - 颜色 / 字符串进表达式：换色只能写颜色轨道或叠两份，换文案只能 `.text` 阶梯轨道
 - 表达式的向量运算 / 用户函数：现在只有标量运算，`clamp`/`min`/`max` 硬凑
 - `loop(t, 周期)`：轨道范围外是 clamp，不循环（表达式可以用 `frac(t/周期)` 绕过）
