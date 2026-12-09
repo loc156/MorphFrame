@@ -438,7 +438,7 @@ line rule {
 text foot {
   .place.at = (120, 1002)
   .type.fontSize = 16
-  .text = "MorphFrame · 当前 m 层案例：方波的傅里叶合成"
+  .text = "MorphFrame · 方波的傅里叶合成"
   .paint.color = fgDim
 }
 

@@ -161,3 +161,12 @@ text coefLabel0 { ... .value = 4 / pi / 1 ... }
 - 删除：上一轮误写的 `design\x-layer\`（案例/展开器/说明）；它们基于“旧 x 靶子”，方向不对。
 - 未改：`src\`、`scenes\*.xmfscene`、v1 求值行为。
 - 未定：上面 §3 / §4 的所有“还没定的”项；下一轮先拍板，再写代码。
+
+## 7. 后续（2026-12 追加）
+
+按本文件的结论，x v1 的范围已经写进 [`design\x-layer-v1.md`](../x-layer-v1.md)：
+只做 `let`（表达式 / 帧表 / 列表）、`fn`（表达式函数）、`repeat`（计数 / 列表 / 体内局部 `let`）、
+值列表；不做继承 / 节点宏 / 节点引用。
+
+验收样本：[`design\x-layer\fourier-square.xmfscene`](../x-layer/fourier-square.xmfscene)
+（当前 267 行）↔ 本目录 `fourier-square.mfscene`（437 行）。实现顺序见 spec §13。

@@ -1,0 +1,271 @@
+# ===========================================================================
+# fourier-square.xmfscene —— x v1 验收样本（最小糖层）
+# ===========================================================================
+# 目标：用 design\x-layer-v1.md 的糖，把 design\m-case\fourier-square.mfscene
+# （437 行）等价地写短。x 层还没实现，所以这份文件现在不能跑；它是实现靶子。
+#
+# 只用到：
+#   let      表达式 / 帧表 / 值列表
+#   fn       表达式函数（不返回节点）
+#   repeat   计数 / 值列表；体内局部 let；$i 名字模板
+#
+# 跑法（x 层落地后）：
+#   MorphFrame.exe design\x-layer\fourier-square.xmfscene --desugar > out\fourier.mfscene
+#   MorphFrame.exe design\x-layer\fourier-square.xmfscene --check
+#   MorphFrame.exe design\x-layer\fourier-square.xmfscene --still 7.5 --theme paper -o out\fourier.png
+# ===========================================================================
+
+global {
+  .canvas = (1920, 1080)
+  .duration = 10
+}
+
+# ---- let：常量、数据、含 t 的表达式、帧表 ----
+let harmonics = [1, 3, 5, 7, 9]
+let gridCols = 9
+let gridRows = 5
+let tickCount = 5
+
+let prog = clamp((t - 1) / 9, 0, 1)
+let ang = tau * prog
+let scanX = 150 + 1350 * prog
+
+let appear = { @0 0; @0.8 1 easeOut; }
+
+# ---- fn：表达式函数；不许返回节点 ----
+fn px(s) = 150 + 1350 * s
+fn py(val) = 620 - 220 * val
+fn sq(a) = if(sin(a) >= 0, 1, -1)
+
+# 部分和的“里层”：只算 sin 项，4/pi 放在 psum 外面，和 m 版的括号顺序一致
+fn s1(x) = sin(x)
+fn s3(x) = s1(x) + sin(3 * x) / 3
+fn s5(x) = s3(x) + sin(5 * x) / 5
+fn s7(x) = s5(x) + sin(7 * x) / 7
+fn s9(x) = s7(x) + sin(9 * x) / 9
+fn psum(x, k) = 4 / pi * if(k == 1, s1(x), if(k == 3, s3(x), if(k == 5, s5(x), if(k == 7, s7(x), s9(x)))))
+
+# 时间：t0 给 5 条部分和，tickT 给刻度；都会出现在 @ 键里
+fn t0(idx) = 1.2 + 0.9 * idx
+fn tickT(idx) = 0.4 + 0.12 * idx
+
+# ---- 标题 / 副标题（appear 是帧表 let，每个使用处一份副本）----
+text title {
+  .place.at = (120, 58)
+  .type.fontSize = 52
+  .text = "方波的傅里叶合成"
+  .paint.color = fg
+  .stack.alpha = appear
+}
+
+text subtitle {
+  .place.at = (120, 128)
+  .type.fontSize = 24
+  .text = "用 1、3、5、7、9 次谐波逐项逼近 —— 项数越多，越接近方波"
+  .paint.color = fgDim
+  .stack.alpha = appear
+}
+
+# ---- 底板 ----
+rect plotBg {
+  .place.at = (825, 620)
+  .place.size = (1410, 580)
+  .radius = 18
+  .paint.color = bgAlt
+  .stack.alpha = 0.35
+  .stack.z = -2
+}
+
+# ---- 竖网格：repeat 计数 + 局部 let ----
+repeat gridCols as i {
+  let x = 150 + 1350 * i / 8
+  line gridV$i {
+    .place.from = (x, 370)
+    .place.to = (x, 870)
+    .paint.color = fgDim
+    .paint.width = 1
+    .stack.alpha = 0.10
+  }
+}
+
+# ---- 横网格 ----
+repeat gridRows as j {
+  let y = 400 + 110 * j
+  line gridH$j {
+    .place.from = (150, y)
+    .place.to = (1500, y)
+    .paint.color = fgDim
+    .paint.width = 1
+    .stack.alpha = 0.10
+  }
+}
+
+# ---- 坐标轴 ----
+line axisX {
+  .place.from = (150, 620)
+  .place.to = (1500, 620)
+  .paint.color = fgDim
+  .paint.width = 2
+  .stack.alpha = 0.55
+}
+
+line axisY {
+  .place.from = (150, 350)
+  .place.to = (150, 890)
+  .paint.color = fgDim
+  .paint.width = 2
+  .stack.alpha = 0.55
+}
+
+# ---- 刻度 + 标签：repeat 体内两条节点、局部 let、fn 进 @ 键 ----
+repeat tickCount as k {
+  let x = 150 + 1350 * k / 4
+  line tick$k {
+    .place.from = (x, 620)
+    .place.to = (x, 632)
+    .paint.color = fgDim
+    .paint.width = 2
+    .stack.alpha = { @(tickT(k)) 0; @(tickT(k) + 0.4) 1; }
+  }
+  text tickLabel$k {
+    .place.at = (x, 662)
+    .type.fontSize = 20
+    .type.font = mono
+    .type.anchor = (0.5, 0)
+    .format = "{v:.1f}π"
+    .value = k * 0.5
+    .paint.color = fgDim
+    .stack.alpha = { @(tickT(k)) 0; @(tickT(k) + 0.4) 1; }
+  }
+}
+
+# ---- 目标方波 ----
+path target {
+  .count = 360
+  .point = (px(u), py(sq(u * tau)))
+  .paint.stroke = fgDim
+  .paint.width = 2
+  .paint.dash = (8, 6)
+  .stack.alpha = 0.55
+}
+
+# ---- 5 条部分和：repeat 值列表 + fn + fn 进 @ 键 ----
+repeat harmonics as n, i {
+  path sum$i {
+    .count = 360
+    .point = (px(u), py(psum(u * tau, n)))
+    .paint.stroke = accent
+    .paint.width = 2
+    .stack.alpha = { @(t0(i)) 0; @(t0(i) + 0.6) 0.75 easeOut; }
+    .stack.z = 2
+  }
+}
+
+# ---- 最终那条（9 项） ----
+path final {
+  .count = 480
+  .point = (px(u), py(psum(u * tau, 9)))
+  .paint.stroke = accent2
+  .paint.width = 4
+  .stack.alpha = { @5.4 0; @6.2 0.95 easeOut; }
+  .stack.z = 3
+}
+
+# ---- 扫描线 + 当前点：let（含 t）多处复用 ----
+line scan {
+  .place.from = (scanX, 350)
+  .place.to = (scanX, 890)
+  .paint.color = accent2
+  .paint.width = 1
+  .stack.alpha = 0.30
+  .stack.z = 1
+}
+
+ellipse dot {
+  .place.at = (px(prog), py(sq(ang)))
+  .place.size = (14, 14)
+  .paint.color = accent2
+  .stack.z = 4
+}
+
+# ---- 右上：N 读数 + 公式 ----
+# 读数表的时间也由 t0 生成；和 5 条 sum 的 alpha 表同源。
+text readout {
+  .place.at = (1880, 78)
+  .type.fontSize = 40
+  .type.font = mono
+  .type.anchor = (1, 0)
+  .text = { @0 "N = 1"; @(t0(0)) "N = 1"; @(t0(1)) "N = 3"; @(t0(2)) "N = 5"; @(t0(3)) "N = 7"; @(t0(4)) "N = 9"; }
+  .paint.color = accent
+}
+
+text formula {
+  .place.at = (1560, 168)
+  .type.fontSize = 22
+  .type.lineHeight = 1.7
+  .text = "4/π · ( sin x\n        + sin 3x / 3\n        + sin 5x / 5\n        + … )"
+  .paint.color = fgDim
+}
+
+# ---- 系数条：repeat 值列表 + 体内局部 let（h / c 各定义一次）----
+text coefTitle {
+  .place.at = (1560, 700)
+  .type.fontSize = 18
+  .text = "谐波系数 4/(πn)"
+  .paint.color = fgDim
+}
+
+repeat harmonics as n, i {
+  let c = 4 / pi / n
+  let h = 120 * 4 / pi / n
+  rect coef$i {
+    .place.at = (1580 + 52 * i, 920 - h)
+    .place.size = (36, h)
+    .place.pivot = (0, 0)
+    .paint.color = accent2
+    .stack.alpha = { @(2.5 + 0.3 * i) 0; @(3.1 + 0.3 * i) 1 easeOut; }
+  }
+  text coefLabel$i {
+    .place.at = (1598 + 52 * i, 930)
+    .type.fontSize = 14
+    .type.font = mono
+    .type.anchor = (0.5, 0)
+    .format = "{v:.2f}"
+    .value = c
+    .paint.color = fgDim
+    .stack.alpha = { @(2.5 + 0.3 * i) 0; @(3.1 + 0.3 * i) 1 easeOut; }
+  }
+}
+
+# ---- 结论 / 页脚 ----
+text conclusion {
+  .place.at = (120, 930)
+  .type.fontSize = 22
+  .text = "跳变处的振铃（Gibbs）不会随项数消失；它只是被压窄了。"
+  .paint.color = fg
+  .stack.alpha = { @6.4 0; @7.2 1 easeOut; }
+}
+
+line rule {
+  .place.from = (120, 990)
+  .place.to = (1800, 990)
+  .paint.color = fgDim
+  .paint.width = 1
+  .stack.alpha = 0.25
+}
+
+text foot {
+  .place.at = (120, 1002)
+  .type.fontSize = 16
+  .text = "MorphFrame · 方波的傅里叶合成"
+  .paint.color = fgDim
+}
+
+text footMeta {
+  .place.at = (1800, 1002)
+  .type.fontSize = 16
+  .type.font = mono
+  .type.anchor = (1, 0)
+  .format = "t = {t:.2f}s   frame {frame:04d}"
+  .paint.color = fgDim
+}
