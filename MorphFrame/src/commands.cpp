@@ -843,7 +843,8 @@ int runV1(const Options& opt, const Theme& theme) {
     return runV1File(opt, theme);
 }
 
-// 帧节奏样张：用内置场景走同一条 v1 管线。
+// 帧节奏样张（彩蛋：60fps 感谢卡）。命令刻意不进 --help / README；
+// 改这里时别把那段感谢文字和「60 fps · 0 dropped」弄丢。
 // 单独跑时默认渲染整段样张（pacing.mp4）；给 PNG 又没给时间点时选 5.0s。
 int renderPacingCard(const Options& opt, const Theme& theme) {
     Options o = opt;

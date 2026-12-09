@@ -68,6 +68,9 @@ if (-not $SkipTests) {
     Invoke-Check "editor-selftest-m" @("scenes\hello.mfscene", "--editor-selftest")
     Invoke-Check "editor-selftest-x" @("design\x-layer\template-card.xmfscene", "--editor-selftest")
     Invoke-Check "slice-math-check" @("scenes\slice-math.mfscene", "--check")
+    # Hidden easter egg: keep the thank-you card exercised on every release,
+    # but do not mention it in user-facing docs.
+    Invoke-Check "frame-pacing-easter" @("--frame-pacing", "--still", "5", "-o", "out\pacing-selftest.png")
 }
 
 Write-Host "== Stage package =="
@@ -75,7 +78,7 @@ $stageRoot = Join-Path $OutDir "MorphFrame-$Version-win64"
 if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
 New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 
-foreach ($f in @("MorphFrame.exe", "README.md", "RELEASE-1.0.md", "QUICKSTART.md", "VERSION")) {
+foreach ($f in @("MorphFrame.exe", "README.md", "RELEASE-1.0.md", "QUICKSTART.md", "VERSION", "LICENSE")) {
     $src = if ($f -eq "MorphFrame.exe") { $exe } else { Join-Path $root $f }
     if (-not (Test-Path $src)) { throw "missing package input: $f" }
     Copy-Item $src (Join-Path $stageRoot $f)
@@ -113,14 +116,34 @@ $zip = Join-Path $OutDir "MorphFrame-$Version-win64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $stageRoot -DestinationPath $zip -CompressionLevel Optimal
 
+# Open-source distribution: the source archive must come from a clean commit,
+# so the zip can be tied back to the tag instead of an uncommitted worktree.
+$srcZip = Join-Path $OutDir "MorphFrame-$Version-src.zip"
+$dirty = (& git status --porcelain)
+if ($LASTEXITCODE -ne 0) { throw "git status failed" }
+if ($dirty) {
+    throw "worktree is dirty; commit before building the source archive"
+}
+if (Test-Path $srcZip) { Remove-Item -Force $srcZip }
+& git archive --format=zip "--prefix=MorphFrame-$Version-src/" -o $srcZip HEAD
+if ($LASTEXITCODE -ne 0) { throw "git archive failed ($LASTEXITCODE)" }
+
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+$srcHash = (Get-FileHash $srcZip -Algorithm SHA256).Hash
 $size = (Get-Item $zip).Length
+$srcSize = (Get-Item $srcZip).Length
 $count = (Get-ChildItem $stageRoot -Recurse -File | Measure-Object).Count
 $sumFile = Join-Path $OutDir "SHA256SUMS.txt"
-("{0}  {1}" -f $hash, (Split-Path -Leaf $zip)) | Set-Content -Encoding ascii $sumFile
+@(
+    ("{0}  {1}" -f $hash, (Split-Path -Leaf $zip)),
+    ("{0}  {1}" -f $srcHash, (Split-Path -Leaf $srcZip))
+) | Set-Content -Encoding ascii $sumFile
 Write-Host ""
 Write-Host "PASS: $zip"
 Write-Host ("  files:  {0}" -f $count)
 Write-Host ("  bytes:  {0}" -f $size)
 Write-Host ("  sha256: {0}" -f $hash)
+Write-Host "PASS: $srcZip"
+Write-Host ("  bytes:  {0}" -f $srcSize)
+Write-Host ("  sha256: {0}" -f $srcHash)
 Write-Host ("  sums:   {0}" -f $sumFile)

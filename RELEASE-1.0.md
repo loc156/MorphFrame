@@ -48,7 +48,12 @@ MorphFrame-1.0.0-win64\
     mfscene-v1.md
     x-layer-v1.md
     math-v1.md
+  LICENSE
 ```
+
+另外发布一个源码包 `MorphFrame-1.0.0-src.zip`：用 `git archive HEAD` 生成，
+包含完整源码、工程文件、场景、设计文档和 `LICENSE`，解压后可直接按第 6 节构建。
+二进制包和源码包的 SHA256 都在 `SHA256SUMS.txt`。
 
 **没有打包**：v0.2 方言的历史 `.xmfscene`（tangent / integral-x4 / probes / fx）、
 `out\`、`.git\`、源码、探针。历史文件仍在源码仓库的 `scenes\` 里，只作记录。
@@ -83,18 +88,22 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 
 ## 6. 从源码构建
 
+源码包解压后，用 VS 打开 `MorphFrame\MorphFrame.slnx`，选 x64 + Release；
+或：
+
 ```powershell
 msbuild MorphFrame\MorphFrame.slnx /p:Configuration=Release /p:Platform=x64
 ```
 
-或用 VS 打开 `MorphFrame\MorphFrame.slnx`，选 x64 + Release。产物在
-`MorphFrame\out\x64\Release\MorphFrame.exe`。打包脚本：
+产物在 `MorphFrame\out\x64\Release\MorphFrame.exe`。打包脚本：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\package.ps1
 ```
 
+脚本会同时生成二进制包和 `-src.zip`；源码包要求工作区干净，确保对应一个提交。
+
 ## 7. 许可证
 
-仓库当前没有附带许可证文件；发布物按仓库原样分发。若要正式对外发布，
-先补一份明确的许可证再分发。
+MIT License，见根目录 `LICENSE`（Copyright (c) 2026 MorphFrame contributors）。
+分发时保留 `LICENSE` 和版权声明即可。

@@ -110,9 +110,13 @@ powershell -ExecutionPolicy Bypass -File tools\package.ps1
 
 脚本会：构建 `Release` → 跑全量自检 / 夹具 / 编辑器自检 / math 检查 →
 打 `release\MorphFrame-1.0.0-win64.zip`（只含 v1 场景、x 样例、错误夹具和文档；
-**不含**历史 v0.2 `.xmfscene`）→ 写 `release\SHA256SUMS.txt`。
+**不含**历史 v0.2 `.xmfscene`）→ 用 `git archive HEAD` 打
+`release\MorphFrame-1.0.0-src.zip`（开源源码包，要求工作区干净）→
+写 `release\SHA256SUMS.txt`。
 已有构建时可加 `-NoBuild`；跳过检查可加 `-SkipTests`。
 发布说明见 `RELEASE-1.0.md`，包内快速上手见 `QUICKSTART.md`。
+
+许可证：MIT，见 `LICENSE`。
 
 ---
 
