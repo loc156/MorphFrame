@@ -25,6 +25,7 @@ global {
 | `duration` | 数字 | 场景时长（秒），必须常量 |
 
 `global` 可以省略；省略时使用默认画布和时长。`global` 只能有这两个属性。
+属性赋值统一用 `=`；`:` 不是 v1 的语法。
 
 ## 3. 节点
 
@@ -66,8 +67,10 @@ rect card {
 | `rot` | 数字 | 弧度 |
 | `scale` | 数字或向量 | 等比 / 非均匀 |
 | `from` / `to` | 向量 | 只给 `line` |
+| `radius` | 数字 | 只给 `rect`；圆角半径，夹到 `min(w,h)/2` |
 
 `line` 用 `from` / `to` 代替 `at` / `size`；其余节点用 `at` / `size`。
+`radius` 是 `rect` 的顶层属性（`.radius`），不属于 `place.*`。
 
 ### `paint.*`
 
@@ -134,9 +137,13 @@ rect box {
 ```text
 ellipse dot {
   .place.at = (200 + 60 * cos(tau * t / 4), 300)
+  .place.size = (46, 46)
   .paint.color = if(t < 2, accent, fgDim)
 }
 ```
+
+颜色可以作为表达式结果：`if` 的分支、`mix` / `fade` 的返回值都是颜色。
+向量分量本身也是表达式，直接写在 `( … , … )` 里；整个属性前只写一个 `=`。
 
 可用的时间 / 环境值：
 

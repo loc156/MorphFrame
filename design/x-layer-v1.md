@@ -13,11 +13,8 @@
 > 以及结构级 `template` / `inherit`（带参数、默认值、模板体子节点、按原名覆盖）。
 > **不做**模板继承模板 / 模板体里的 x 语句 / 节点宏 / 节点引用。
 >
-> 依据：`design\m-case\fourier-square.mfscene`（437 行当前 m 案例）和
-> `design\m-case\FINDINGS.md`（痛点计数）。验收样本：
-> `design\x-layer\fourier-square.xmfscene`（本文件同目录）→ 应脱糖成上面那份 m 的等价物。
->
-> 取代：`docs\language-syntax.md` §12 的旧 x 描述（v0.2，已随前端删除，只作历史）。
+> 验收样本：`design\x-layer\fourier-square.xmfscene`（本文件同目录）→ 应脱糖成
+> `design\m-case\fourier-square.mfscene` 的等价物。
 
 ---
 

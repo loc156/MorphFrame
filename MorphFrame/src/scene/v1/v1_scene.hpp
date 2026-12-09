@@ -9,7 +9,7 @@
 // evaluateFrame() 只吃 (t, frame, fps)，没有任何"上一帧"的残留。
 //
 // **这一片只做 global / group / rect。** 别的类型和属性会报「未实现」而不是静默忽略 ——
-// 静默忽略等于让画面悄悄少东西，那是 v0.2 踩过的坑（README「表达式不静默变 0」）。
+// 静默忽略等于让画面悄悄少东西，这条底线不能破。
 // ===========================================================================
 
 #include <cstdint>
@@ -47,8 +47,7 @@ struct HostStyle {
 };
 
 // 文字量宽。只有「省略 `place.size`」的 auto-size 才需要它（§B2·2）：
-// 给了盒子就只用来对齐和裁切，不用量。做成接口是为了不让求值层直接依赖渲染后端
-// （v0.2 走的是同一条路：EvalParams.metrics）。
+// 给了盒子就只用来对齐和裁切，不用量。做成接口是为了不让求值层直接依赖渲染后端。
 struct TextMetrics {
     virtual ~TextMetrics() = default;
     virtual float width(std::string_view utf8, float sizePx, std::string_view family) = 0;

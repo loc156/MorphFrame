@@ -62,16 +62,14 @@ MorphFrame\
 scenes\              v1 场景与错误夹具
 design\              设计记录 / x 样例（开发用）
 packaging\           运行包专用的 README 与 docs
-docs\                v0.2 历史文档与本仓库开发记录
 tools\package.ps1    发布打包脚本
 ```
 
 ## 文档
 
-- 运行包使用说明：`packaging\README.md`、`packaging\docs\`;
+- 运行包使用说明：`packaging\README.md`、`packaging\docs\`（含编辑器命令）；
 - 发布说明：`RELEASE-1.0.md`、`QUICKSTART.md`;
-- 设计记录：`design\mfscene-v1.md`、`design\x-layer-v1.md`、`design\math-v1.md`;
-- 历史开发 README：`docs\README-development-history.md`（迁移前的记录，不是现行使用文档）。
+- 设计记录：`design\mfscene-v1.md`、`design\x-layer-v1.md`、`design\math-v1.md`。
 
 ## 测试
 

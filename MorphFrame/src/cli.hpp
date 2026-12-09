@@ -46,8 +46,7 @@ struct Options {
     std::string out;  // 空 = 按模式取默认
 
     // 外观
-    std::string scene = "testcard";  // testcard | poster
-    std::string theme = "deep";      // 见 theme.cpp 的三套预设
+    std::string theme = "deep";  // 见 theme.cpp 的三套预设
     // 命令行上到底写没写 --theme。编辑器没写时用自己的默认（paper 纸面底），
     // 和「导出一帧」的默认（deep 深场）是两回事 —— 那两个默认值都是对的。
     bool themeGiven = false;

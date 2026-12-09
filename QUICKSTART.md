@@ -59,4 +59,4 @@ $exe = ".\MorphFrame.exe"
 - 节点宏 / 节点引用 / 模板继承模板 / `particles` / `conic` / 三角箭头等仍未实现。
 - 只支持 Windows x64 + Direct2D；没有安装器，解压即用。
 
-完整说明见 `RELEASE-1.0.md` 和 `docs\`。
+完整说明见 `RELEASE-1.0.md`、`README.md` 和 `docs\`（含 `docs\editor.md`）。

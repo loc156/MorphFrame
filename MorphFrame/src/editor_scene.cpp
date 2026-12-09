@@ -460,7 +460,7 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 // 词法：v1 token → 编辑器认的 ed::TokKind
 // ---------------------------------------------------------------------------
 // 编辑器那一侧只按 token 的 kind 上色（editor_views.cpp 的 inkOfToken），所以映射只要
-// **颜色等价**就够，不需要把 v1 的语义带过去。三处「v0.2 没有对应词」的处理：
+// **颜色等价**就够，不需要把 v1 的语义带过去。三处「旧词表没有对应词」的处理：
 //   · `;`（帧表的分隔符）→ Comma：都是标点，都上 Dim 色；
 //   · `^`（幂）→ Star：算术运算符，都上 Dim 色；
 //   · `if` / `and` / `or` / `not` / `over`（§7.5 的五个保留字）→ Ident，**text 原样保留**：

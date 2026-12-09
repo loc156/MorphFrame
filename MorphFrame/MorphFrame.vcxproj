@@ -101,8 +101,6 @@
     <ClCompile Include="src\editor_views.cpp" />
     <ClCompile Include="src\export_mf.cpp" />
     <ClCompile Include="src\player.cpp" />
-    <ClCompile Include="src\poster.cpp" />
-    <ClCompile Include="src\testcard.cpp" />
     <ClCompile Include="src\theme.cpp" />
     <ClCompile Include="src\render\image_io.cpp" />
     <ClCompile Include="src\render\renderer_d2d.cpp" />
@@ -137,7 +135,6 @@
     <ClInclude Include="src\editor_scene.hpp" />
     <ClInclude Include="src\export_mf.hpp" />
     <ClInclude Include="src\player.hpp" />
-    <ClInclude Include="src\poster.hpp" />
     <ClInclude Include="src\scene\v1\v1_ast.hpp" />
     <ClInclude Include="src\scene\v1\v1_dump.hpp" />
     <ClInclude Include="src\scene\v1\v1_lexer.hpp" />
@@ -159,7 +156,6 @@
     <ClInclude Include="src\scene\x\x_print.hpp" />
     <ClInclude Include="src\scene\x\x_selftest.hpp" />
     <ClInclude Include="src\scene\x\x_surgery.hpp" />
-    <ClInclude Include="src\testcard.hpp" />
     <ClInclude Include="src\text_util.hpp" />
     <ClInclude Include="src\theme.hpp" />
     <ClInclude Include="src\render\draw_list.hpp" />

@@ -47,9 +47,10 @@ MorphFrame-1.0.0-win64\
     scene-v1.md
     x-layer-v1.md
     math-v1.md
+    editor.md
 ```
 
-`README.md` 是运行包的使用说明；`docs\` 是三份用户参考；设计过程、源码、
+`README.md` 是运行包的使用说明；`docs\` 是四份用户参考；设计过程、源码、
 测试夹具的生成脚本不在运行包内。
 
 另外发布 `MorphFrame-1.0.0-src.zip`（`git archive HEAD`）：完整源码、工程文件、

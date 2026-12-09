@@ -103,14 +103,14 @@ Copy-Item (Join-Path $root "design\m-case\fourier-square.mfscene") $examplesOut
 
 $docsOut = Join-Path $stageRoot "docs"
 New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
-foreach ($d in @("scene-v1.md", "x-layer-v1.md", "math-v1.md")) {
+foreach ($d in @("scene-v1.md", "x-layer-v1.md", "math-v1.md", "editor.md")) {
     $src = Join-Path $root "packaging\docs\$d"
     if (-not (Test-Path $src)) { throw "missing package doc: $d" }
     Copy-Item $src $docsOut
 }
 
-# Guard: no historical v0.2 `.xmfscene` may sneak into the package. Only the
-# x fixtures and x examples are allowed.
+# Guard: only x fixtures and x examples may contain `.xmfscene`; no legacy
+# scene dialect may sneak into the binary package.
 $badX = Get-ChildItem $stageRoot -Recurse -File -Filter *.xmfscene |
     Where-Object { $_.FullName -notmatch "\\errors-x\\" -and $_.FullName -notmatch "\\examples\\" }
 if ($badX) {

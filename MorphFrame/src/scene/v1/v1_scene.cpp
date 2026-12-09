@@ -1392,7 +1392,7 @@ bool prepareScene(const Scene& scene, PreparedScene& out, EvalReport& report) {
         }
     }
 
-    // §4：不写 duration = 自动时长。这里用"最晚的键"近似（表达式不参与，和 v0.2 同口径）。
+    // §4：不写 duration = 自动时长。这里用"最晚的键"近似（表达式不参与）。
     if (global == nullptr || global->findAttr("duration") == nullptr) {
         const double autoT = maxTableTime(out);
         if (autoT > 0.0) out.duration = autoT;

@@ -14,20 +14,18 @@
 //   · 往外读的只有编辑器自己（`editor.cpp` / `editor_views.cpp`）；
 //   · 求值不走这里 —— 预览、导出、播放器都是 `v1::evaluateFrame`。
 //
-// 来历（别误读成「v0.2 复活」）：这些 struct 原先是 `scene/scene_types.hpp` 里
-// v0.2 场景语言的那一份，第 2 段把视图搬到 v1 之后，视图还在读它们的**形状**。
-// 第 3 段删 v0.2 前端时，把视图真的要用的那几个挑出来、改名成 `ed::`（原来是
-// `scene::`）、搬到这里；v0.2 解析器和求值器那份随 `scene_*` 一起删了。
+// 这些 struct 是编辑器自己的扁平视图模型，最初从旧场景层借了形状；
+// 现在只保留视图真正要用的字段，改名成 `ed::`，并删掉了解析 / 求值能力。
 // 所以这里**没有**解析 / 链接 / 求值能力，只有数据。
 //
-// 没搬过来的（原 `scene_types.hpp` 的余下部分，都只服务 v0.2 前端）：
+// 没搬过来的旧字段：
 //
 //   · `FontRole` —— 视图模型里没有字体这一格：v1 的 `type.font` 是枚举词，
 //     落在 `Value{Word, "body"}` 里；字体角色是求值层的宿主契约（`v1::HostStyle`）。
 //   · `parseColorRole` / `roleColor` / `*RoleList` —— 解析与主题映射，编辑器不用
 //     （编辑器只把角色名显示出来，不换算成色值）。
 //   · `Sample` / `sampleAt` / `easeU` / `parseEase` / `easeName` —— 采样与求值。
-//   · `TextVars` / `expandTextTemplate` —— `format` 文字模板（v0.2 的求值期特性）。
+//   · `TextVars` / `expandTextTemplate` —— 旧文字模板的求值期特性。
 //   · 诊断排版 `sourceLineFor` / `formatDiag` —— v1 有自己的 `v1::formatDiagnostic`
 //     （带源窗口），编辑器只留这里那个 `Diag` 装词法错误。
 //
@@ -36,8 +34,8 @@
 //   · `NodeDecl::formula` / `Track::expr` —— 依赖已删的 `scene_formula` / `scene_expr`；
 //     表达式在视图模型里只是一个布尔（见下面 `Track::isExpr`）。
 //   · `NodeDecl::expandNote` —— 只有 x 层的 `repeat` 展开会写它，v1 没有 repeat。
-//   · `SceneDecl::lines` —— v0.2 报错时贴原文用；v1 的诊断自带源窗口。
-//   · `SceneDecl::props` —— v0.2 的根属性表；v1 的 `global.canvas` / `duration`
+//   · `SceneDecl::lines` —— 旧诊断贴原文用；v1 的诊断自带源窗口。
+//   · `SceneDecl::props` —— 旧场景的根属性表；v1 的 `global.canvas` / `duration`
 //     已经被适配层折进下面两个字段，这一格没人写也没人读。
 // ===========================================================================
 
@@ -56,7 +54,7 @@ namespace ed {
 // ===========================================================================
 // 场景里不写色值，写「角色名」（`fg` / `accent` …），线宽写 `hair` / `body` / `heavy`。
 // 视图只做两件事：把角色名显示出来、判断有没有写。**不换成色值** —— 那是渲染层的事
-// （`roleColor` 留在 v0.2 那份里一起删了）。
+// （`roleColor` 只服务旧渲染，随旧场景层一起删了）。
 enum class ColorRole : int { None = -1, Bg = 0, Ink, InkDim, Accent, Accent2, Surface };
 enum class WidthRole : int { None = -1, Hair = 0, Body, Heavy };
 
@@ -145,7 +143,7 @@ struct Track {
     bool isConstant = true;
     // 第三种来源：表达式。视图只把它当**布尔**用（显示「表达式 · 源码第 N 行」）——
     // 全项目没有「把表达式格式化成文本」的函数，所以这里**不存表达式树**
-    // （第 2 段实测的结论，见 design\v1-spec-gaps.md 的 M1 第 2 条）。
+    // （视图只需要知道它是不是表达式）。
     bool isExpr = false;
     Value constant;
     std::vector<Keyframe> keys;  // isConstant == false 时：time 升序

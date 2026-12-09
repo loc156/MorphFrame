@@ -545,7 +545,7 @@ void collectFindings(Editor& e) {
             const ed::Track& tr = p.track;
             if (tr.isExpr) continue;
 
-            // 属性 key 是 v1 的完整路径（`stack.visible` / `stack.alpha`），不是 v0.2 的裸名 ——
+            // 属性 key 是 v1 的完整路径（`stack.visible` / `stack.alpha`），不是裸名 ——
             // 视图模型换了之后这两条体检最容易静默失效，所以在这里写全。
             if (p.key == "stack.visible" && tr.isConstant &&
                 tr.constant.kind == ed::ValueKind::Word && tr.constant.text == "off") {

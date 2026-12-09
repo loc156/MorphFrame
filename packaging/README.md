@@ -11,7 +11,7 @@ MorphFrame 是一个用文本场景写动画的 Windows 桌面工具：场景文
 MorphFrame.exe        主程序
 scenes\               v1 场景样例（hello / slice-*）
 examples\             x 层样例（fourier-square / template-card）
-docs\                 场景语言、x 层、math 的参考
+docs\                 场景语言、x 层、math、编辑器命令
 QUICKSTART.md         最短上手
 RELEASE-1.0.md        1.0 发布说明与已知限制
 LICENSE               MIT
@@ -81,6 +81,9 @@ $exe = ".\MorphFrame.exe"
 
 ## 场景文件
 
+下面是速览，不是完整规格；关键示例已在 1.0 构建上用 `--check` 验证，
+完整规则见 `docs\scene-v1.md`。v1 所有属性统一用 `=`，不是 `:`。
+
 ### 基本形状
 
 ```text
@@ -111,6 +114,7 @@ group stage {
 ```
 
 `#` 到行尾是注释。节点名在同一个场景里必须唯一；`group` 可以嵌套。
+`rect.radius` 是矩形特有的圆角半径，不是 `place.*` 的通用属性。
 
 ### 节点类型
 
@@ -134,7 +138,7 @@ group stage {
 | `paint.*` 渐变 | `gradient`、`gradientFrom`、`gradientTo`、`gradientCenter`、`gradientRadius`、`gradientUnits` |
 | `stack.*` | `alpha`、`visible`、`layer`、`z`、`clip`、`blur` |
 | `type.*` | `font`、`fontSize`、`lineHeight`、`align`、`valign`、`anchor`、`lines` |
-| 内容 | `text`、`format`、`value.<名字>`、`formula`、`points`、`count`、`point`、`closed`、`smooth`、`tension` |
+| 节点特有 | `rect.radius`；`line` 的 `place.from` / `place.to`；`path` 的 `points` / `count` + `point` / `closed` / `smooth` / `tension`；`text` 的 `text` / `format` / `value.<名字>`；`math` 的 `formula` |
 
 颜色可以用 `fg`、`fgDim`、`bg`、`bgAlt`、`accent`、`accent2`，也可以写
 `rgba(r, g, b, a)` 或 `mix(a, b, u)`。`rot` 的单位是弧度。
@@ -161,9 +165,14 @@ rect box {
 ```text
 ellipse dot {
   .place.at = (200 + 60 * cos(tau * t / 4), 300)
+  .place.size = (46, 46)
   .paint.color = if(t < 2, accent, fgDim)
 }
 ```
+
+颜色可以作为表达式结果：`if` 两个分支都是颜色，`mix` / `fade` 也返回颜色。
+向量分量本身是表达式，直接写在括号里；只需要在整个属性前写一个 `=`，
+不需要给每个分量再加 `=`。
 
 常用函数：`sin`、`cos`、`tan`、`sqrt`、`abs`、`min`、`max`、`clamp`、`lerp`、
 `smoothstep`、`mix`、`fade`、`if`。`if` 是惰性的，适合写除零守卫。
@@ -253,6 +262,11 @@ inherit card back(480) {
 在编辑器里，`repeat` / `template` / `inherit` 生成的属性会标「生成源」：
 改的是源模板 / repeat 体 / 实例覆盖，可能影响多个实例。
 
+上面的 x 片段都在 1.0 构建上跑过 `--check`。一行写多个属性是允许的；
+模板参数名和子节点名可以相同（`template-card.xmfscene` 就是 `title` 参数 + `text title`）。
+
+编辑器命令完整参考见 `docs\editor.md`。
+
 ## 播放器与编辑器
 
 ```powershell
@@ -275,9 +289,10 @@ inherit card back(480) {
 
 - `QUICKSTART.md`：一页命令速查；
 - `RELEASE-1.0.md`：发布说明、源码包、验证与许可证；
-- `docs\scene-v1.md`：场景语言参考；
+- `docs\scene-v1.md`：场景语言参考（运行包内就叫这个名字）；
 - `docs\x-layer-v1.md`：x 层参考；
-- `docs\math-v1.md`：公式语法与排版限制。
+- `docs\math-v1.md`：公式语法与排版限制；
+- `docs\editor.md`：编辑器命令与快捷键。
 
 ## 许可证
 
