@@ -140,6 +140,8 @@ void printHelp() {
         "  提示符自己的词：help / ? / version / exit / quit；# 开头的行是注释。\n"
         "  拖进来的东西（第一个参数是绝对路径）会把「它本身 / 它所在目录」设成工作目录，\n"
         "  所以 -o shots\\a.png 这类相对路径有确定的基准。\n"
+        "  把 .mfscene / .xmfscene 拖到 exe 上 = 第 0 帧写同目录 out.png；\n"
+        "  要播放 / 编辑 / 指定时间，仍用 --play / --edit / --still 等参数。\n"
         "\n"
         "取哪一帧（单张图）\n"
         "  --still <秒>      指定时刻（小数秒，例如 3.2）\n"

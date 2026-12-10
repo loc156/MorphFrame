@@ -22,6 +22,9 @@ $exe = ".\MorphFrame.exe"
 运行包内的 `README.md` / `QUICKSTART.md` / `docs\` 是给使用者的；
 本文件是源码仓库入口。
 
+把 `.mfscene` / `.xmfscene` 拖到 `MorphFrame.exe` 上也能直接跑：等价于以该文件为第一个参数，
+默认出第 0 帧并写同目录 `out.png`；播放 / 编辑仍用 `--play` / `--edit`。
+
 ## 从源码构建
 
 用 VS 打开 `MorphFrame\MorphFrame.slnx`，选 `x64` + `Release`，F7 编译。

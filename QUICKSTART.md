@@ -26,6 +26,18 @@ $exe = ".\MorphFrame.exe"
 & $exe examples\template-card.xmfscene --edit
 ```
 
+## 拖到 exe 上（最快）
+
+把 `.mfscene` / `.xmfscene` 直接拖到 `MorphFrame.exe` 上：
+
+- 等价于以该文件为第一个参数；
+- 工作目录切到文件所在目录；
+- 默认出第 0 帧，写同目录的 `out.png`；
+- 不自动开播放器 / 编辑器；要预览或编辑，用命令行加 `--play` / `--edit`。
+
+拖拽不能附加 `--still` / `--frames` 等参数；要指定时间或视频还是用命令行。
+拖文件夹会进入该目录的交互模式；拖普通文本文件会当命令脚本逐行执行。
+
 ## 常用开关
 
 | 开关 | 作用 |
