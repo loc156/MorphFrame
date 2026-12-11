@@ -233,7 +233,8 @@ x 错误额外带「x 层」标记；repeat / inherit 展开出来的错误带
   PowerShell 5.1 的 `>` 会写 UTF-16，落盘用 `| Out-File -Encoding utf8`（`cmd /c` 的 `>` 也行）。
 - `--fmt`：`.mfscene` → 规范 `.mfscene`（同一打印器，幂等）；`.xmfscene` 上等价于
   `--desugar`（先脱糖再打印）。不链接、不渲染。
-- `--check`：x 解析 + 脱糖 + 链接；先报 x 错误，再报核心错误。
+- `--check`：x 解析 + 脱糖 + 链接 + 第 0 帧求值；先报 x 错误，再报核心错误，
+  最后报第 0 帧的运行期错误与文字盒溢出（和 m 同一条路，见 mfscene-v1 附录 B4·3）。
 - `--still` / `--scrub-check` / `--check-frames` / `--link` / `--ast`：
   对 x 走同一条脱糖后的管线；`--ast` / `--link` 打印脱糖后的 m 结构。
 - `--play`：播放器直接读 `.xmfscene`，在内部 `parseX → desugar → link → prepare`；

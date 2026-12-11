@@ -208,7 +208,7 @@ MorphFrame.exe scene.xmfscene --check
 
 | 命令 | 作用 |
 |---|---|
-| `--check` | x 解析 + 脱糖 + 链接 |
+| `--check` | x 解析 + 脱糖 + 链接 + 第 0 帧求值（运行期错误 / 文字盒溢出） |
 | `--desugar` | 展开成 m 打到 stdout |
 | `--fmt` | 规范化打印（x 等价于展开） |
 | `--play` | 播放，R 重读 x 源 |

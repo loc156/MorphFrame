@@ -270,7 +270,7 @@ MorphFrame.exe scene.mfscene --ast
 MorphFrame.exe scene.mfscene --check-frames 24
 ```
 
-- `--check`：解析 + 链接 + 准备，不渲染；
+- `--check`：解析 + 链接 + 第 0 帧求值（报运行期错误与文字盒溢出），不出图；
 - `--link`：类型 / 属性 / 结构规则报告；
 - `--ast`：打印节点树；
 - `--check-frames`：沿时间轴找运行期错误（除零 / NaN）。

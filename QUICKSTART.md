@@ -46,7 +46,7 @@ $exe = ".\MorphFrame.exe"
 | `--frame <帧>` | 按帧号出一帧 |
 | `--frames <n>` | 出 MP4（时长由 `global.duration` 决定） |
 | `--png-seq <目录>` | 出 PNG 序列 |
-| `--check` | 解析 + 链接 + 准备，不渲染 |
+| `--check` | 解析 + 链接 + 第 0 帧求值（运行期错误 / 文字盒溢出），不出图 |
 | `--link` / `--ast` | 链接报告 / 语法树 |
 | `--check-frames <n>` | 沿时间轴扫运行期错误 |
 | `--scrub-check <n>` | 抖动校验（同一帧换顺序渲染结果不变） |
