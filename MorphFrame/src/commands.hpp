@@ -8,11 +8,17 @@
 // 它不认识命令行语法，交互模式和批处理都只是它的调用者。
 // ===========================================================================
 
+#include <string>
+
 #include "cli.hpp"
 
 namespace mf {
 
 // 按 Options 出图 / 出片。返回进程退出码（0 = 成功）。
-int execute(const Options& opt);
+int execute(const Options& opts);
+
+// 单张图的输出路径是否按 PNG 写：有扩展名就必须是 `.png`（没扩展名沿用老行为，仍写 PNG）。
+// 放在这里是为了 `--selftest-cli` 能直接测这条规则。
+bool pngOutputPath(const std::string& path);
 
 }  // namespace mf

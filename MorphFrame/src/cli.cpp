@@ -6,11 +6,13 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -40,6 +42,40 @@ bool needValue(std::size_t i, const std::vector<std::string>& args, const char* 
         error = std::string("参数 ") + name + " 后面缺值";
         return false;
     }
+    return true;
+}
+
+// 数值参数一律要求「整段都是数字」。以前直接 strtod / strtoll：`--still abc` 会变成 0、
+// `--frame 3x` 会变成 3 —— 打错一个字符就悄悄出错的帧，还不报错。
+bool parseDoubleArg(const std::string& text, const char* name, double& out, std::string& error) {
+    if (text.empty()) {
+        error = std::string(name) + " 缺少数值";
+        return false;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const double value = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0' || errno == ERANGE || !std::isfinite(value)) {
+        error = std::string(name) + " 不是合法数字「" + text + "」";
+        return false;
+    }
+    out = value;
+    return true;
+}
+
+bool parseIntArg(const std::string& text, const char* name, long long& out, std::string& error) {
+    if (text.empty()) {
+        error = std::string(name) + " 缺少数值";
+        return false;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const long long value = std::strtoll(text.c_str(), &end, 10);
+    if (end == text.c_str() || *end != '\0' || errno == ERANGE) {
+        error = std::string(name) + " 不是合法整数「" + text + "」";
+        return false;
+    }
+    out = value;
     return true;
 }
 
@@ -152,10 +188,12 @@ void printHelp() {
         "  -o, --out <路径>  扩展名决定干什么：\n"
         "                      .png  → 单张图（默认 out.png）\n"
         "                      .mp4  → 视频（配合 --frames）\n"
+        "                     其它扩展名直接报错（不会偷偷写成 PNG）\n"
         "  --frames <n>      视频帧数，默认 fps*2（2 秒）\n"
         "  --bitrate <bps>   视频码率，默认按分辨率自动估\n"
         "  --png-seq <目录>  写 PNG 序列（f00000.png ...），给 ffmpeg 之类用\n"
-        "  --size <WxH>      输出尺寸，默认 1920x1080（视频必须偶数）\n"
+        "  --size <WxH>      输出分辨率：整幅画面等比缩放居中（留边是主题底色），\n"
+        "                    不写就跟随场景 global.canvas；视频要求偶数\n"
         "  --fps <n>         帧率，默认 60\n"
         "  --ssaa <n>        超采样 1-4，默认 1（2 = 渲 2 倍再缩回）\n"
         "\n"
@@ -168,6 +206,7 @@ void printHelp() {
         "  --check-fixtures  跑 scenes\\errors 下的夹具（头部写 `# expect: 文案片段`，缺了就报）\n"
         "  --check-fixtures-x 跑 scenes\\errors-x 下的 x 夹具（同一套 `# expect:` 约定）\n"
         "  --selftest-x      x 前端自检（验收样本：design\\x-layer\\fourier-square.xmfscene）\n"
+        "  --selftest-cli    命令行自检：参数校验 / 输出路由（不读场景、不渲染）\n"
         "  --desugar         把 .xmfscene 展开成 .mfscene 打到 stdout（不链接、不渲染）\n"
         "  --fmt             把 .mfscene 打印成规范格式（x 上等价于 --desugar）\n"
         "  --check-frames <n> 沿时间轴均匀求值 n 帧，只报运行期错误（除零 / NaN）\n"
@@ -211,7 +250,7 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         } else if (a == "--still") {
             if (!needValue(i, args, "--still", error)) return false;
             opt.haveStill = true;
-            opt.still = std::strtod(args[++i].c_str(), nullptr);
+            if (!parseDoubleArg(args[++i], "--still", opt.still, error)) return false;
             if (opt.still < 0.0) {
                 error = "--still 不能是负数";
                 return false;
@@ -219,7 +258,7 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         } else if (a == "--frame") {
             if (!needValue(i, args, "--frame", error)) return false;
             opt.haveFrame = true;
-            opt.frame = std::strtoll(args[++i].c_str(), nullptr, 10);
+            if (!parseIntArg(args[++i], "--frame", opt.frame, error)) return false;
             if (opt.frame < 0) {
                 error = "--frame 不能是负数";
                 return false;
@@ -229,16 +268,22 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.out = args[++i];
         } else if (a == "--frames") {
             if (!needValue(i, args, "--frames", error)) return false;
-            opt.frames = std::strtoll(args[++i].c_str(), nullptr, 10);
+            if (!parseIntArg(args[++i], "--frames", opt.frames, error)) return false;
         } else if (a == "--bitrate") {
             if (!needValue(i, args, "--bitrate", error)) return false;
-            opt.bitrate = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long bitrate = 0;
+            if (!parseIntArg(args[++i], "--bitrate", bitrate, error)) return false;
+            if (bitrate < 0 || bitrate > 2000000000LL) {
+                error = "--bitrate 要在 0..2000000000 之间（0 = 自动）";
+                return false;
+            }
+            opt.bitrate = static_cast<int>(bitrate);
         } else if (a == "--png-seq") {
             if (!needValue(i, args, "--png-seq", error)) return false;
             opt.pngSeqDir = args[++i];
         } else if (a == "--fps") {
             if (!needValue(i, args, "--fps", error)) return false;
-            opt.fps = std::strtod(args[++i].c_str(), nullptr);
+            if (!parseDoubleArg(args[++i], "--fps", opt.fps, error)) return false;
             if (!(opt.fps > 0.0) || opt.fps > 1000.0) {
                 error = "--fps 要在 (0, 1000] 之间";
                 return false;
@@ -248,20 +293,41 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.framePacing = true;
         } else if (a == "--size") {
             if (!needValue(i, args, "--size", error)) return false;
-            int w = 0;
-            int h = 0;
-            if (::sscanf_s(args[++i].c_str(), "%dx%d", &w, &h) != 2) {
+            const std::string value = args[++i];
+            const std::size_t sep = value.find_first_of("xX");
+            if (sep == std::string::npos || sep == 0 || sep + 1 >= value.size()) {
                 error = "--size 的格式是 WxH，例如 1920x1080";
                 return false;
             }
-            opt.width = w;
-            opt.height = h;
+            long long w = 0;
+            long long h = 0;
+            if (!parseIntArg(value.substr(0, sep), "--size 宽", w, error)) return false;
+            if (!parseIntArg(value.substr(sep + 1), "--size 高", h, error)) return false;
+            if (w < 16 || w > 8192 || h < 16 || h > 8192) {
+                error = "--size 超范围（每边 16..8192）";
+                return false;
+            }
+            opt.width = static_cast<int>(w);
+            opt.height = static_cast<int>(h);
+            opt.sizeGiven = true;
         } else if (a == "--ssaa") {
             if (!needValue(i, args, "--ssaa", error)) return false;
-            opt.ssaa = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--ssaa", value, error)) return false;
+            if (value < 1 || value > 4) {
+                error = "--ssaa 只能是 1..4";
+                return false;
+            }
+            opt.ssaa = static_cast<int>(value);
         } else if (a == "--repeat") {
             if (!needValue(i, args, "--repeat", error)) return false;
-            opt.repeat = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--repeat", value, error)) return false;
+            if (value < 1 || value > 10000) {
+                error = "--repeat 只能是 1..10000";
+                return false;
+            }
+            opt.repeat = static_cast<int>(value);
         } else if (a == "--software") {
             opt.software = true;
         } else if (a == "--scene") {
@@ -282,6 +348,8 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.checkFixturesX = true;
         } else if (a == "--selftest-v1") {
             opt.selftestV1 = true;
+        } else if (a == "--selftest-cli") {
+            opt.selftestCli = true;
         } else if (a == "--selftest-x") {
             opt.selftestX = true;
         } else if (a == "--desugar") {
@@ -290,7 +358,13 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.fmt = true;
         } else if (a == "--check-frames") {
             if (!needValue(i, args, "--check-frames", error)) return false;
-            opt.checkFrames = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--check-frames", value, error)) return false;
+            if (value < 1 || value > 10000) {
+                error = "--check-frames 只能是 1..10000";
+                return false;
+            }
+            opt.checkFrames = static_cast<int>(value);
         } else if (a == "--play") {
             opt.play = true;
         } else if (a == "--edit") {
@@ -307,17 +381,35 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             if (!needValue(i, args, "--set-key", error)) return false;
             opt.setKey = args[++i];
             if (!needValue(i, args, "--set-key", error)) return false;
-            opt.setKeyIndex = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long index = 0;
+            if (!parseIntArg(args[++i], "--set-key 序号", index, error)) return false;
+            if (index < 0 || index > 100000) {
+                error = "--set-key 的序号要在 0..100000 之间";
+                return false;
+            }
+            opt.setKeyIndex = static_cast<int>(index);
             if (!needValue(i, args, "--set-key", error)) return false;
-            opt.setKeyTime = std::strtod(args[++i].c_str(), nullptr);
+            if (!parseDoubleArg(args[++i], "--set-key 时间", opt.setKeyTime, error)) return false;
         } else if (a == "--editor-tab") {
             if (!needValue(i, args, "--editor-tab", error)) return false;
-            opt.editorTab = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--editor-tab", value, error)) return false;
+            if (value < 0 || value > 2) {
+                error = "--editor-tab 只能是 0 / 1 / 2";
+                return false;
+            }
+            opt.editorTab = static_cast<int>(value);
         } else if (a == "--editor-selftest") {
             opt.editorSelfTest = true;
         } else if (a == "--editor-zoom") {
             if (!needValue(i, args, "--editor-zoom", error)) return false;
-            opt.editorZoom = static_cast<float>(std::strtod(args[++i].c_str(), nullptr));
+            double value = 0.0;
+            if (!parseDoubleArg(args[++i], "--editor-zoom", value, error)) return false;
+            if (!(value > 0.0) || value > 10.0) {
+                error = "--editor-zoom 要在 (0, 10] 之间";
+                return false;
+            }
+            opt.editorZoom = static_cast<float>(value);
         } else if (a == "--editor-view") {
             if (!needValue(i, args, "--editor-view", error)) return false;
             opt.editorView = args[++i];
@@ -341,26 +433,50 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
             opt.editorShot = args[++i];
         } else if (a == "--filmstrip") {
             if (!needValue(i, args, "--filmstrip", error)) return false;
-            opt.filmstrip = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--filmstrip", value, error)) return false;
+            if (value < 1 || value > 64) {
+                error = "--filmstrip 只能是 1..64";
+                return false;
+            }
+            opt.filmstrip = static_cast<int>(value);
         } else if (a == "--scrub-check") {
             if (!needValue(i, args, "--scrub-check", error)) return false;
-            opt.scrubCheck = static_cast<int>(std::strtol(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--scrub-check", value, error)) return false;
+            if (value < 1 || value > 1000) {
+                error = "--scrub-check 只能是 1..1000";
+                return false;
+            }
+            opt.scrubCheck = static_cast<int>(value);
         } else if (a == "--seed") {
             if (!needValue(i, args, "--seed", error)) return false;
-            opt.scrubSeed = static_cast<unsigned int>(std::strtoul(args[++i].c_str(), nullptr, 10));
+            long long value = 0;
+            if (!parseIntArg(args[++i], "--seed", value, error)) return false;
+            if (value < 0 || value > 4294967295LL) {
+                error = "--seed 要在 0..4294967295 之间";
+                return false;
+            }
+            opt.scrubSeed = static_cast<unsigned int>(value);
         } else if (a == "--theme") {
             if (!needValue(i, args, "--theme", error)) return false;
             opt.theme = args[++i];
             opt.themeGiven = true;
         } else if (a == "--grain") {
             if (!needValue(i, args, "--grain", error)) return false;
-            opt.grain = static_cast<float>(std::strtod(args[++i].c_str(), nullptr));
+            double value = 0.0;
+            if (!parseDoubleArg(args[++i], "--grain", value, error)) return false;
+            opt.grain = static_cast<float>(value);
         } else if (a == "--vignette") {
             if (!needValue(i, args, "--vignette", error)) return false;
-            opt.vignette = static_cast<float>(std::strtod(args[++i].c_str(), nullptr));
+            double value = 0.0;
+            if (!parseDoubleArg(args[++i], "--vignette", value, error)) return false;
+            opt.vignette = static_cast<float>(value);
         } else if (a == "--glow") {
             if (!needValue(i, args, "--glow", error)) return false;
-            opt.glow = static_cast<float>(std::strtod(args[++i].c_str(), nullptr));
+            double value = 0.0;
+            if (!parseDoubleArg(args[++i], "--glow", value, error)) return false;
+            opt.glow = static_cast<float>(value);
         } else if (a == "--no-grain") {
             opt.grain = 0.0f;
         } else {
@@ -401,7 +517,7 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         error = "--theme 不认识「" + opt.theme + "」，可选：" + themeNameList();
         return false;
     }
-    const auto badRange = [](float v) { return v > 1.0f; };
+    const auto badRange = [](float v) { return v > 1.0f || (v < 0.0f && v != -1.0f); };
     if (badRange(opt.grain) || badRange(opt.vignette) || badRange(opt.glow)) {
         error = "--grain / --vignette / --glow 的范围是 0..1";
         return false;
@@ -596,6 +712,115 @@ int runScriptFile(const std::string& pathUtf8) {
         std::printf("有 %d 条命令失败。\n", failures);
     }
     pauseIfConsole();
+    return failures == 0 ? 0 : 1;
+}
+
+// ===========================================================================
+// --selftest-cli：命令行层回归
+// ===========================================================================
+// 只测「参数怎么理解」和「输出路由」，不读场景、不渲染。正因为便宜，可以把
+// `--still abc`、`--size 640y360`、`-o a.jpg` 这些从前会静默通过的坑钉死。
+int runCliSelfTest() {
+    int checks = 0;
+    int failures = 0;
+    const auto check = [&](const char* name, bool ok) {
+        ++checks;
+        if (!ok) {
+            std::printf("  FAIL %s\n", name);
+            ++failures;
+        }
+    };
+    const auto parse = [](std::initializer_list<const char*> list, Options& opt) {
+        std::vector<std::string> args(list.begin(), list.end());
+        std::string error;
+        return parseArgs(args, opt, error);
+    };
+    const auto rejects = [&](std::initializer_list<const char*> list) {
+        Options opt;
+        return !parse(list, opt);
+    };
+
+    // ---- 正常路径 ----
+    {
+        Options opt;
+        check("基本参数：--still / --frame / -o",
+              parse({"--still", "1.25", "--frame", "3", "-o", "a.png"}, opt) && opt.haveStill &&
+                  opt.still == 1.25 && opt.haveFrame && opt.frame == 3 && opt.out == "a.png" &&
+                  !opt.sizeGiven);
+    }
+    {
+        Options opt;
+        check("--size 解析 + 标记 sizeGiven",
+              parse({"--size", "1280x720"}, opt) && opt.width == 1280 && opt.height == 720 &&
+                  opt.sizeGiven);
+    }
+    {
+        Options opt;
+        check("--size 大写 X / 边界 16x16",
+              parse({"--size", "640X360"}, opt) && opt.width == 640 && opt.height == 360 &&
+                  parse({"--size", "16x16"}, opt));
+    }
+    {
+        Options opt;
+        check("--grain -1 是「用主题默认」的哨兵，不算越界",
+              parse({"--grain", "-1"}, opt) && opt.grain == -1.0f);
+    }
+    {
+        // 没有场景文件时 --set-key 会被「要配合 --scene-file」拦下，但值必须先解析出来：
+        // 这里断言拦的是场景文件、不是数字，同时确认序号 / 时间已经真读进去了。
+        Options opt;
+        std::string error;
+        std::vector<std::string> args{"--set-key", "card.stack.alpha", "1", "1.5"};
+        const bool ok = parseArgs(args, opt, error);
+        check("--set-key 的三个值都能解析（只因缺场景文件被拦）",
+              !ok && error.find("--scene-file") != std::string::npos && opt.setKey == "card.stack.alpha" &&
+                  opt.setKeyIndex == 1 && opt.setKeyTime == 1.5);
+    }
+
+    // ---- 该拒绝的 ----
+    check("拒绝 --still abc", rejects({"--still", "abc"}));
+    check("拒绝 --still 1.2x", rejects({"--still", "1.2x"}));
+    check("拒绝 --frame 3x", rejects({"--frame", "3x"}));
+    check("拒绝 --frame -3", rejects({"--frame", "-3"}));
+    check("拒绝 --frames 2x", rejects({"--frames", "2x"}));
+    check("拒绝 --size 640y360", rejects({"--size", "640y360"}));
+    check("拒绝 --size 640x360x2", rejects({"--size", "640x360x2"}));
+    check("拒绝 --size 0x100", rejects({"--size", "0x100"}));
+    check("拒绝 --size 15x100（低于下限）", rejects({"--size", "15x100"}));
+    check("拒绝 --fps 0", rejects({"--fps", "0"}));
+    check("拒绝 --fps abc", rejects({"--fps", "abc"}));
+    check("拒绝 --ssaa 5", rejects({"--ssaa", "5"}));
+    check("拒绝 --repeat 0", rejects({"--repeat", "0"}));
+    check("拒绝 --filmstrip 0", rejects({"--filmstrip", "0"}));
+    check("拒绝 --scrub-check 0", rejects({"--scrub-check", "0"}));
+    check("拒绝 --grain 2（超过 1）", rejects({"--grain", "2"}));
+    check("拒绝 --grain -0.5（既非默认也非 0..1）", rejects({"--grain", "-0.5"}));
+    check("拒绝 --theme nope", rejects({"--theme", "nope"}));
+    check("拒绝不认识的参数", rejects({"--nope"}));
+    check("拒绝缺值的 --still", rejects({"--still"}));
+    check("拒绝 --editor-tab 3", rejects({"--editor-tab", "3"}));
+    {
+        Options opt;
+        std::string error;
+        std::vector<std::string> args{"--set-key", "a.b", "x", "1.0"};
+        parseArgs(args, opt, error);
+        check("--set-key 的序号不是整数时报的是数字错（不是场景文件错）",
+              error.find("不是合法整数") != std::string::npos);
+    }
+    check("拒绝 --check 不带场景文件", rejects({"--check"}));
+    check("拒绝 --play 不带场景文件", rejects({"--play"}));
+
+    // ---- 输出路由：扩展名必须和编码一致 ----
+    check("a.png 走 PNG", pngOutputPath("a.png"));
+    check("a.PNG 也走 PNG（大小写不敏感）", pngOutputPath("a.PNG"));
+    check("a.jpg 被拒绝", !pngOutputPath("a.jpg"));
+    check("a.jpeg 被拒绝", !pngOutputPath("a.jpeg"));
+    check("没有扩展名仍按 PNG 写（老行为）", pngOutputPath("shot"));
+    check("目录里的点不算扩展名：shots.v2/a", pngOutputPath("shots.v2/a"));
+    check("a. 末尾的点不算扩展名", pngOutputPath("a."));
+
+    std::printf("\n%s：%d 个检查，%d 个失败\n", failures == 0 ? "PASS" : "FAIL", checks,
+                failures);
     return failures == 0 ? 0 : 1;
 }
 

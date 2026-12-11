@@ -20,6 +20,7 @@
 // 由压进来的变换决定 —— 指令表自己不知道。
 // ===========================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -219,6 +220,32 @@ struct Cmd {
     Rect textClip{};
 };
 
+// canvas（场景坐标系，`global.canvas`）→ 输出像素的相机：等比缩放 + 居中，
+// 留出来的边由调用方用主题底色填。`--size` 换输出分辨率时用它，播放器窗口也用它，
+// 这样"预览"和"出图"不会一个裁、一个缩。
+// 1:1 时 `identity()` 为真 —— 默认路径必须和以前逐字节一样，所以恒等时调用方直接跳过。
+struct CanvasCamera {
+    Mat3x2 xform{};
+    float scale = 1.0f;
+    bool identity() const { return scale == 1.0f; }
+};
+
+inline CanvasCamera cameraForCanvas(double canvasW, double canvasH, int targetW, int targetH) {
+    CanvasCamera cam;
+    if (!(canvasW > 0.0) || !(canvasH > 0.0) || targetW <= 0 || targetH <= 0) return cam;
+    // 不用 std::min：这个头会被 include 进定义了 windows.h 的 TU，min/max 是宏。
+    const double sx = static_cast<double>(targetW) / canvasW;
+    const double sy = static_cast<double>(targetH) / canvasH;
+    const double s = (sx < sy) ? sx : sy;
+    if (!(s > 0.0) || std::fabs(s - 1.0) < 1e-9) return cam;
+    cam.scale = static_cast<float>(s);
+    const double dx = (static_cast<double>(targetW) - canvasW * s) * 0.5;
+    const double dy = (static_cast<double>(targetH) - canvasH * s) * 0.5;
+    cam.xform = Mat3x2::scale(cam.scale, cam.scale) *
+                Mat3x2::translate(Vec2{static_cast<float>(dx), static_cast<float>(dy)});
+    return cam;
+}
+
 // 立即模式的绘制列表：脚本（或 C++ 场景代码）每帧从空表开始往里塞指令。
 class DrawList {
 public:
@@ -262,6 +289,19 @@ public:
     void translateAll(float dx, float dy) {
         const Mat3x2 t = Mat3x2::translate(Vec2{dx, dy});
         for (Cmd& c : cmds_) c.xform = c.xform * t;
+    }
+
+    // 套相机（场景 canvas 与输出分辨率不同时用，例如 `--size 1280x720`）。
+    // 相机右乘（`xform * camera`）：指令自己的变换先做、相机后做，和 translateAll 一个道理。
+    // 裁剪形状的变换也要跟着搬，否则「旋转过的圆角矩形」会裁错地方。
+    // `blur` 的单位是**输出像素**，所以半径按相机的等比比例一起缩。
+    void applyCamera(const CanvasCamera& camera) {
+        if (camera.identity()) return;
+        for (Cmd& c : cmds_) {
+            c.xform = c.xform * camera.xform;
+            c.blur *= camera.scale;
+        }
+        for (ClipShape& clip : clips_) clip.xform = clip.xform * camera.xform;
     }
 
     void pushTransform(const Mat3x2& m) { xform_.push_back(top() * m); }

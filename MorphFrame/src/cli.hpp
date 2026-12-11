@@ -29,8 +29,11 @@ struct Options {
     double still = 0.0;
     double fps = 60.0;
 
+    // 输出分辨率。没写 `--size` 时输出跟场景 `global.canvas` 一样（sizeGiven = false），
+    // 写了就按它出图 / 出片：整幅画面等比缩放居中，剩下的边是主题底色。
     int width = 1920;
     int height = 1080;
+    bool sizeGiven = false;
     int ssaa = 1;
     int repeat = 1;
     bool software = false;
@@ -67,6 +70,9 @@ struct Options {
 
     // --selftest-x：x 前端（解析 / 脱糖 / 链接）的自检。
     bool selftestX = false;
+
+    // --selftest-cli：命令行层自检（参数校验 / 输出路由），不读场景、不渲染。
+    bool selftestCli = false;
 
     // --desugar：把 .xmfscene 展开成规范 .mfscene，打到 stdout；不链接、不渲染。
     bool desugar = false;
@@ -139,6 +145,9 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
 
 // 总调度：带参数 / 拖文件 / 无参数进交互。
 int run(const std::vector<std::string>& args);
+
+// --selftest-cli 的实现：参数解析与输出路由的回归，纯文本、不碰文件。
+int runCliSelfTest();
 
 // 交互模式（双击启动）。
 int runInteractive();

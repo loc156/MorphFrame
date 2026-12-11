@@ -63,7 +63,7 @@ $exe = ".\MorphFrame.exe"
 | `--frame <帧>` | 指定帧号出一帧 |
 | `--frames <n>` | 写 MP4 |
 | `--png-seq <目录>` | 写 PNG 序列 |
-| `--size <WxH>` | 输出尺寸，默认 1920x1080 |
+| `--size <WxH>` | 输出分辨率：整幅画面等比缩放居中，不写就跟随场景 `global.canvas`（视频要偶数） |
 | `--fps <n>` | 帧率，默认 60 |
 | `--ssaa <1-4>` | 超采样 |
 | `--theme paper\|deep\|misreg\|void` | 主题 |

@@ -356,6 +356,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DrawList sceneList;
             DrawList hud;
             evaluateFrame(*p, sceneList, w, sceneH);  // 失败时 sceneList 是空的/上一帧的
+            // 窗口和 canvas 一般不是一个尺寸（默认 1600x900 看 1920x1080）：等比缩放居中，
+            // 不能按 1:1 画 —— 那样只是把右下角裁掉，预览和出图对不上。
+            sceneList.applyCamera(
+                cameraForCanvas(p->v1Prepared.canvasW, p->v1Prepared.canvasH, w, sceneH));
             buildHud(*p, hud, w, sceneH);
 
             std::string error;

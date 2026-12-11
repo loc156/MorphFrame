@@ -147,6 +147,10 @@ bool renderV1Frame(Renderer& renderer, DcCanvas& dcCanvas, bool useDc, const Dra
     return renderer.render(list, widthPx, heightPx, theme.bg, out, error, software);
 }
 
+// 输出分辨率的相机（canvas → 输出像素）定义在 render/draw_list.hpp：
+// 场景里的坐标一律是 canvas 单位（`global.canvas`）；`--size` 换分辨率时整幅画等比缩放
+// 居中，留边交给主题底色。没写 `--size` 时相机是恒等 —— 默认路径必须一个字节都不变。
+
 // ---------------------------------------------------------------------------
 // 夹具回归：--check-fixtures
 // ---------------------------------------------------------------------------
@@ -419,10 +423,20 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
 
     const int width = std::max(1, static_cast<int>(std::lround(prepared.canvasW)));
     const int height = std::max(1, static_cast<int>(std::lround(prepared.canvasH)));
+    // `--size` 是**输出**分辨率，场景的 canvas 仍是坐标系（§9.4：分辨率只影响渲染细节、
+    // 不改语义）。没写 `--size` 就输出 canvas 尺寸 —— 这条默认路径必须和 1.0.0 逐字节一致。
+    const int outW = opt.sizeGiven ? opt.width : width;
+    const int outH = opt.sizeGiven ? opt.height : height;
 
     if (opt.checkOnly) {
-        std::printf("画布 %dx%d · 时长 %.2fs%s\n", width, height, prepared.duration,
-                    prepared.usesBlur ? " · 含 blur（走设备上下文后端）" : "");
+        if (outW == width && outH == height) {
+            std::printf("画布 %dx%d · 时长 %.2fs%s\n", width, height, prepared.duration,
+                        prepared.usesBlur ? " · 含 blur（走设备上下文后端）" : "");
+        } else {
+            std::printf("画布 %dx%d · 输出 %dx%d · 时长 %.2fs%s\n", width, height, outW, outH,
+                        prepared.duration,
+                        prepared.usesBlur ? " · 含 blur（走设备上下文后端）" : "");
+        }
         return 0;
     }
 
@@ -441,8 +455,8 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
         const int cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n)))));
         const int rows = (n + cols - 1) / cols;
         const int factor = std::max(1, cols);
-        const int tileW = std::max(16, width / factor);
-        const int tileH = std::max(9, height / factor);
+        const int tileW = std::max(16, outW / factor);
+        const int tileH = std::max(9, outH / factor);
 
         DcCanvas dcCanvas;
         PixelBuffer sheet;
@@ -472,7 +486,8 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
                 evalFailed = true;
             }
             if (i == 0) printEvalIssues(report, displayPath, source);
-            if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, width, height, theme,
+            list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, outW, outH));
+            if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, outW, outH, theme,
                                tile, error, opt.software)) {
                 std::printf("错误：第 %lld 帧渲染失败：%s\n", frame, error.c_str());
                 return 1;
@@ -628,15 +643,15 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
 
         DcCanvas dcCanvas;
         const int ssaa = std::max(1, opt.ssaa);
-        const int renderW = width * ssaa;
-        const int renderH = height * ssaa;
+        const int renderW = outW * ssaa;
+        const int renderH = outH * ssaa;
         const auto start = Clock::now();
         PixelBuffer buffer;
         bool evalFailed = false;
 
         Mp4Writer mp4;
         if (videoMode) {
-            if (!mp4.open(opt.out, width, height, opt.fps, opt.bitrate, error)) {
+            if (!mp4.open(opt.out, outW, outH, opt.fps, opt.bitrate, error)) {
                 std::printf("错误：%s\n", error.c_str());
                 return 1;
             }
@@ -661,6 +676,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
             }
             // 几千帧里的同一处错误只报一次（否则终端会被刷爆）
             if (f == 0) printEvalIssues(report, displayPath, source);
+            list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, renderW, renderH));
 
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, renderW, renderH, theme,
                                buffer, error, opt.software)) {
@@ -692,7 +708,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
             return 1;
         }
         const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-        std::printf("v1 出片：%lld 帧 / %dx%d / %.0f fps → %s（%.1f ms/帧）\n", frames, width, height,
+        std::printf("v1 出片：%lld 帧 / %dx%d / %.0f fps → %s（%.1f ms/帧）\n", frames, outW, outH,
                     opt.fps, (videoMode ? opt.out : opt.pngSeqDir).c_str(),
                     seconds * 1000.0 / static_cast<double>(frames));
         return evalFailed ? 1 : 0;
@@ -713,11 +729,16 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
     printEvalIssues(report, displayPath, source);
 
     const std::string outPath = opt.out.empty() ? std::string("out.png") : opt.out;
+    if (!pngOutputPath(outPath)) {
+        std::printf("错误：单张图只写 PNG，-o 的扩展名要是 .png（视频用 .mp4）\n");
+        return 1;
+    }
     const int ssaa = std::max(1, opt.ssaa);
     DcCanvas dcCanvas;
     PixelBuffer buffer;
-    if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, width * ssaa, height * ssaa,
-                       theme, buffer, error, opt.software)) {
+    list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, outW * ssaa, outH * ssaa));
+    if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, outW * ssaa, outH * ssaa, theme,
+                       buffer, error, opt.software)) {
         std::printf("%s\n", error.c_str());
         return 1;
     }
@@ -863,10 +884,22 @@ int renderPacingCard(const Options& opt, const Theme& theme) {
 
 }  // namespace
 
+// 单张图的扩展名规则：有扩展名就必须是 .png；没扩展名按老行为写 PNG。
+// 以前 `-o a.jpg` 会写出 PNG 字节，下游工具当成 JPEG，打不开还查不出原因。
+bool pngOutputPath(const std::string& path) {
+    const std::size_t slash = path.find_last_of("\\/");
+    const std::size_t dot = path.find_last_of('.');
+    const bool hasExtension = dot != std::string::npos && dot + 1 < path.size() &&
+                              (slash == std::string::npos || dot > slash);
+    return !hasExtension || endsWithNoCase(path, ".png");
+}
+
 // ---------------------------------------------------------------------------
 // 入口：按 Options 决定干什么
 // ---------------------------------------------------------------------------
 int execute(const Options& opt) {
+    // 命令行层自检：不读场景、不碰渲染，先于一切模式。
+    if (opt.selftestCli) return runCliSelfTest();
     const Theme* found = findTheme(opt.theme);
     if (found == nullptr) {
         std::printf("错误：没有叫 %s 的主题（可选：%s）\n", opt.theme.c_str(),

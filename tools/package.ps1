@@ -68,6 +68,15 @@ if (-not $SkipTests) {
     Invoke-Check "editor-selftest-m" @("scenes\hello.mfscene", "--editor-selftest")
     Invoke-Check "editor-selftest-x" @("design\x-layer\template-card.xmfscene", "--editor-selftest")
     Invoke-Check "slice-math-check" @("scenes\slice-math.mfscene", "--check")
+    Invoke-Check "selftest-cli" @("--selftest-cli")
+    # 视频 / 序列帧 / 联系表以前只靠手工冒烟，这里补三条会出盘的回归（走 --size 小图，
+    # 免得把发布检查拖成几分钟）。它们能抓住"编码器缺失 / 尺寸不一致 / 写不出文件"。
+    Invoke-Check "video-smoke" @("scenes\hello.mfscene", "--frames", "2", "--size", "640x360",
+                                 "-o", "out\release-smoke.mp4")
+    Invoke-Check "png-seq-smoke" @("scenes\slice-rect.mfscene", "--frames", "1", "--size",
+                                   "640x360", "--png-seq", "out\release-seq")
+    Invoke-Check "filmstrip-smoke" @("scenes\slice-rect.mfscene", "--filmstrip", "2", "--size",
+                                     "640x360", "-o", "out\release-filmstrip.png")
     # Hidden easter egg: keep the thank-you card exercised on every release,
     # but do not mention it in user-facing docs.
     Invoke-Check "frame-pacing-easter" @("--frame-pacing", "--still", "5", "-o", "out\pacing-selftest.png")

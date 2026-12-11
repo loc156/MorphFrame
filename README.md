@@ -82,6 +82,7 @@ $exe = ".\MorphFrame\out\x64\Release\MorphFrame.exe"
 & $exe --check-fixtures
 & $exe --check-fixtures-x
 & $exe --selftest-x
+& $exe --selftest-cli
 & $exe scenes\hello.mfscene --editor-selftest
 & $exe design\x-layer\template-card.xmfscene --editor-selftest
 ```
