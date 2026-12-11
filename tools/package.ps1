@@ -112,6 +112,13 @@ Get-ChildItem (Join-Path $root "design\x-layer") -File -Filter *.xmfscene |
     Copy-Item -Destination $examplesOut
 Copy-Item (Join-Path $root "design\m-case\fourier-square.mfscene") $examplesOut
 
+# Standard library: .mfdecl declaration files, plus a demo scene. Both live under
+# library\ so the relative `use "code.mfdecl"` path holds in the package too.
+$libSrc = Join-Path $root "library"
+if (Test-Path $libSrc) {
+    Copy-Item $libSrc (Join-Path $stageRoot "library") -Recurse
+}
+
 $docsOut = Join-Path $stageRoot "docs"
 New-Item -ItemType Directory -Force -Path $docsOut | Out-Null
 foreach ($d in @("scene-v1.md", "x-layer-v1.md", "math-v1.md", "editor.md")) {
@@ -123,7 +130,8 @@ foreach ($d in @("scene-v1.md", "x-layer-v1.md", "math-v1.md", "editor.md")) {
 # Guard: only x fixtures and x examples may contain `.xmfscene`; no legacy
 # scene dialect may sneak into the binary package.
 $badX = Get-ChildItem $stageRoot -Recurse -File -Filter *.xmfscene |
-    Where-Object { $_.FullName -notmatch "\\errors-x\\" -and $_.FullName -notmatch "\\examples\\" }
+    Where-Object { $_.FullName -notmatch "\\errors-x\\" -and $_.FullName -notmatch "\\examples\\" -and
+                   $_.FullName -notmatch "\\library\\" }
 if ($badX) {
     throw ("historical .xmfscene leaked into package: " + (($badX | ForEach-Object FullName) -join ", "))
 }

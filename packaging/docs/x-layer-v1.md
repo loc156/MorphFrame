@@ -204,6 +204,39 @@ x 错误会尽量指回 `.xmfscene` 的行列，例如：
 MorphFrame.exe scene.xmfscene --check
 ```
 
+## 7.5 复用：`use` 一个库文件
+
+把公共的东西（`let` / `fn` / `template`）放进 `.mfdecl` 库文件，入口场景第一行 `use` 它：
+
+```text
+# library\code.mfdecl（只能写 let / fn / template）
+template codeBlock group(code = "int c = 0;", w = 560, h = 150) {
+  .place.pivot = (0, 0)
+  rect bg { .place.size = (w, h) .place.pivot = (0, 0) .paint.color = bgAlt .radius = 10 }
+  text body {
+    .text = code
+    .place.at = (20, 16)
+    .place.size = (w - 40, h - 32)
+    .type.font = mono
+    .type.fontSize = 18
+    .paint.color = fg
+  }
+}
+```
+
+```text
+# 入口场景
+use "code.mfdecl"
+
+global { .canvas = (1280, 420) .duration = 1 }
+inherit codeBlock demo ("if (c == 0) {\n  return 1;\n}") { .place.at = (40, 40) }
+```
+
+- 路径相对**当前文件**；只收 `.mfdecl`；可以嵌套，循环 `use` 会报错；
+- 库文件里出现节点或 `global` 会直接报错（"库文件只能写 let / fn / template"）；
+- 库里的错误会报在 `use` 那一行，消息里写明「库文件 X 第 N 行」；
+- 运行包自带 `library\code.mfdecl` 和 `library\demo.xmfscene` 可以直接抄。
+
 ## 8. 命令速查
 
 | 命令 | 作用 |

@@ -60,6 +60,8 @@ $exe = ".\MorphFrame.exe"
 - `scenes\*.mfscene`：v1 语法样例（`hello` / `slice-*`）；
 - `scenes\errors\`、`scenes\errors-x\`：错误夹具，给 `--check-fixtures` / `--check-fixtures-x` 用；
 - `examples\*.xmfscene`：x 层样例（`fourier-square` / `template-card`）；
+- `library\*.mfdecl`：标准库（只能写 `let` / `fn` / `template`，用 `use "…mfdecl"` 引入）；
+  `library\demo.xmfscene` 是用法样例；
 - `examples\fourier-square.mfscene`：上面的 x 样例对应的 m 参考。
 
 ## 已知限制（1.0）

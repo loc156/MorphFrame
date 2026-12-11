@@ -1,0 +1,38 @@
+# ===========================================================================
+# code.mfdecl —— 标准库的第一块砖：代码风格卡片
+# ===========================================================================
+#
+# 库文件里**只能写声明**（let / fn / template），不能写节点，也不能写 global——
+# 要画东西请把它包成 template，由入口场景 inherit 出来。
+#
+# 用法（入口场景里）：
+#   use "../../library/code.mfdecl"
+#   inherit codeBlock demo ("int c = 0;\nreturn c;") { }
+# ===========================================================================
+
+# 带背景卡片 + 等宽正文的代码块。宽高必须传进来：语言里量不到文字尺寸
+#（显示尺寸不外泄，见 mfscene-v1 附录 B4·2），所以这里不做到"自适应包裹"。
+template codeBlock group(code = "int c = 0;", w = 560, h = 150) {
+  .place.pivot = (0, 0)        # 组原点 = 卡片左上角（rect/group 的盒默认居中）
+
+  rect bg {
+    .place.size = (w, h)
+    .place.pivot = (0, 0)
+    .paint.color = bgAlt
+    .radius = 10
+    .paint.stroke = fgDim
+    .paint.width = 2
+  }
+
+  text body {
+    .text = code
+    .place.at = (20, 16)
+    .place.size = (w - 40, h - 32)
+    .type.font = mono
+    .type.fontSize = 18
+    .paint.color = fg
+  }
+}
+
+# 小工具函数：库里也可以放 fn / let，入口场景直接拿来用。
+fn inset(w, d) = w - 2 * d

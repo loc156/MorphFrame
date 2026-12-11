@@ -63,6 +63,7 @@ MorphFrame\
     render\          Direct2D 渲染 / DrawList
   out\               构建产物（忽略）
 scenes\              v1 场景与错误夹具
+library\             标准库（.mfdecl 声明文件）+ use 样例
 design\              设计记录 / x 样例（开发用）
 packaging\           运行包专用的 README 与 docs
 tools\package.ps1    发布打包脚本

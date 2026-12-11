@@ -126,6 +126,7 @@
     <ClCompile Include="src\scene\v1\v1_parser.cpp" />
     <ClCompile Include="src\scene\x\x_parser.cpp" />
     <ClCompile Include="src\scene\x\x_desugar.cpp" />
+    <ClCompile Include="src\scene\x\x_use.cpp" />
     <ClCompile Include="src\scene\x\x_print.cpp" />
     <ClCompile Include="src\scene\x\x_selftest.cpp" />
     <ClCompile Include="src\scene\x\x_surgery.cpp" />
@@ -157,6 +158,7 @@
     <ClInclude Include="src\scene\x\x_ast.hpp" />
     <ClInclude Include="src\scene\x\x_parser.hpp" />
     <ClInclude Include="src\scene\x\x_desugar.hpp" />
+    <ClInclude Include="src\scene\x\x_use.hpp" />
     <ClInclude Include="src\scene\x\x_print.hpp" />
     <ClInclude Include="src\scene\x\x_selftest.hpp" />
     <ClInclude Include="src\scene\x\x_surgery.hpp" />

@@ -26,7 +26,9 @@ struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
 struct Stmt {
-    enum class Kind : unsigned char { Let, Fn, Repeat, Node, Template, Inherit };
+    // Use：`use "std/code.mfdecl"` —— 把库文件里的声明并进来（x_use.cpp 处理）。
+    // 只活到加载期，脱糖时已经不在树里了。
+    enum class Kind : unsigned char { Let, Fn, Repeat, Node, Template, Inherit, Use };
 
     Kind kind = Kind::Node;
     int line = 0;
@@ -34,6 +36,9 @@ struct Stmt {
 
     // ---- Let / 节点 / 模板共用：名字 ----
     std::string name;
+
+    // ---- Use ----
+    std::string path;  // 库文件路径（已解码转义；相对**当前文件**解析）
 
     // ---- Let ----
     v1::ValueSource value;  // 表达式 / 帧表 / 列表

@@ -29,6 +29,7 @@
 #include "scene/x/x_parser.hpp"
 #include "scene/x/x_print.hpp"
 #include "scene/x/x_surgery.hpp"
+#include "scene/x/x_use.hpp"
 
 namespace mf {
 namespace {
@@ -372,6 +373,140 @@ void expectAcceptanceDrawList() {
         }
     }
     pass("验收 drawlist（4 帧）");
+}
+
+// ---------------------------------------------------------------------------
+// use "…mfdecl"：库文件加载 / 只许声明 / 诊断行号改写
+// ---------------------------------------------------------------------------
+// 库文件的读取要落盘（相对路径按入口文件解析），所以这里在 out\ 下写临时文件 ——
+// 和 expectSetValueSurgery 一个套路，跑完删掉。
+void checkUseLibrary() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories("out", ec);
+    const std::string lib = (fs::path("out") / "x-selftest-lib.mfdecl").string();
+    const std::string badLib = (fs::path("out") / "x-selftest-bad.mfdecl").string();
+    const std::string badNode =
+        "rect a { .place.size = (10, 10) .paint.color = fg }\n";
+    const std::string goodLib =
+        "fn dbl(x) = x * 2\n"
+        "template card rect (w = 10, h = 10) {\n"
+        "  .place.size = (w, h)\n"
+        "  .paint.color = fg\n"
+        "}\n";
+
+    const auto write = [](const std::string& path, const std::string& text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        return static_cast<bool>(out);
+    };
+
+    const std::string entryPath = (fs::path("out") / "x-selftest-entry.xmfscene").string();
+    const std::string entry =
+        "use \"x-selftest-lib.mfdecl\"\n"
+        "global { .canvas = (100, 100) .duration = 1 }\n"
+        "inherit card demo { .stack.alpha = dbl(0.25) }\n";
+
+    if (!write(lib, goodLib) || !write(badLib, badNode)) {
+        fail("use 库文件", "写临时文件失败");
+        return;
+    }
+
+    // 1. 正常路径：库里的 template + fn 都能用，脱糖出实例。
+    {
+        x::Scene parsed;
+        v1::ParseError perr;
+        x::SourceBook book;
+        std::vector<x::Diag> diags;
+        bool ok = x::parseX(entry, parsed, perr) && x::loadUses(entryPath, parsed, book, diags);
+        v1::Scene scene;
+        if (ok) {
+            x::Result desugared;
+            ok = x::desugar(parsed, desugared);
+            scene = std::move(desugared.scene);
+        }
+        book.rewriteAll(diags);
+        if (!ok) {
+            fail("use 库文件", diags.empty() ? "解析/脱糖失败" : diags.front().message);
+        } else if (book.libs.size() != 1 || scene.countNodes() < 2) {
+            fail("use 库文件", "库数或节点数不对");
+        } else {
+            pass("use 库文件（template + fn 都生效）");
+        }
+    }
+
+    // 2. 行号改写：库区间的诊断要翻成「库文件 X 第 N 行」，坐标落到 use 行。
+    {
+        x::SourceBook book;
+        book.entryPath = entryPath;
+        x::LibFile info;
+        info.path = "x-selftest-lib.mfdecl";
+        info.lineBase = 1000000;
+        info.useLine = 1;
+        info.useCol = 1;
+        book.libs.push_back(info);
+        int line = 1000002;
+        int col = 3;
+        std::string message = "不认识的属性 .paint.colr";
+        const bool changed = book.rewrite(line, col, message);
+        const bool textOk = message.find("库文件「x-selftest-lib.mfdecl」第 2 行") !=
+                            std::string::npos;
+        if (!changed || line != 1 || col != 1 || !textOk) {
+            fail("use 诊断改写", "行号或文案不对：" + message);
+        } else {
+            pass("use 诊断改写（库行号 → use 行）");
+        }
+    }
+
+    // 3. 库文件里写节点：必须拒绝，并说清"只能写 let / fn / template"。
+    {
+        x::Scene parsed;
+        v1::ParseError perr;
+        x::SourceBook book;
+        std::vector<x::Diag> diags;
+        const std::string badEntry = "use \"x-selftest-bad.mfdecl\"\n";
+        const bool ok =
+            x::parseX(badEntry, parsed, perr) && x::loadUses(entryPath, parsed, book, diags);
+        if (ok || diags.empty() ||
+            diags.front().message.find("只能写 let / fn / template") == std::string::npos) {
+            fail("use 只许声明", diags.empty() ? "没报错" : diags.front().message);
+        } else if (diags.front().line != 1) {
+            fail("use 只许声明", "诊断没落在 use 行：" + std::to_string(diags.front().line));
+        } else {
+            pass("use 只许声明（节点被拒、报在 use 行）");
+        }
+    }
+
+    // 4. 找不到库文件 / 后缀不对，都要有明确提示。
+    {
+        x::Scene parsed;
+        v1::ParseError perr;
+        x::SourceBook book;
+        std::vector<x::Diag> diags;
+        const std::string missing = "use \"x-selftest-missing.mfdecl\"\n";
+        bool ok = x::parseX(missing, parsed, perr) && x::loadUses(entryPath, parsed, book, diags);
+        if (ok || diags.empty() || diags.front().message.find("读不了库文件") == std::string::npos) {
+            fail("use 找不到库文件", diags.empty() ? "没报错" : diags.front().message);
+        } else {
+            pass("use 找不到库文件");
+        }
+    }
+    {
+        x::Scene parsed;
+        v1::ParseError perr;
+        x::SourceBook book;
+        std::vector<x::Diag> diags;
+        const std::string wrongExt = "use \"x-selftest-lib.txt\"\n";
+        bool ok = x::parseX(wrongExt, parsed, perr) && x::loadUses(entryPath, parsed, book, diags);
+        if (ok || diags.empty() || diags.front().message.find(".mfdecl") == std::string::npos) {
+            fail("use 后缀校验", diags.empty() ? "没报错" : diags.front().message);
+        } else {
+            pass("use 后缀校验（只收 .mfdecl）");
+        }
+    }
+
+    fs::remove(lib, ec);
+    fs::remove(badLib, ec);
 }
 
 void expectSetValueSurgery() {
@@ -927,6 +1062,7 @@ int runSelfTestX() {
                 "不能新增子节点");
     expectInheritOverride();
     expectSetValueSurgery();
+    checkUseLibrary();
 
     expectFmtIdempotent();
     expectMRejectsDollar();

@@ -236,6 +236,7 @@ void printHelp() {
         "  --help, -h        这一屏\n"
         "\n"
         "场景文件：.mfscene / .xmfscene；说明见 README 和 docs。\n"
+        "库文件：.mfdecl（只能写 let / fn / template），用 use \"x.mfdecl\" 引入。\n"
         "示例：scenes\\hello.mfscene；x 示例：examples\\fourier-square.xmfscene。\n");
 }
 

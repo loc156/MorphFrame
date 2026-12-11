@@ -1,0 +1,28 @@
+# ===========================================================================
+# demo.xmfscene —— `use` 一个库文件（.mfdecl）的样例
+# ===========================================================================
+#
+# 跑：
+#   MorphFrame.exe library\demo.xmfscene --check
+#   MorphFrame.exe library\demo.xmfscene --desugar
+#   MorphFrame.exe library\demo.xmfscene --still 0 -o out\library-demo.png
+#
+# 库文件里只有 let / fn / template；这里 inherit 出两个实例。
+# 换行只能写 \n（字符串不能跨行）。
+# ===========================================================================
+
+use "code.mfdecl"
+
+global {
+  .canvas = (1280, 420)
+  .duration = 1
+}
+
+inherit codeBlock left ("if (c == 0) {\n  return 1;\n}\nreturn c;") {
+  .place.at = (40, 40)
+}
+
+inherit codeBlock right ("for (i in items) {\n  draw(i);\n}", 560, 150) {
+  .place.at = (660, 40)
+  .stack.z = 1
+}

@@ -44,6 +44,7 @@
 #include "scene/v1/v1_selftest.hpp"
 #include "scene/x/x_desugar.hpp"
 #include "scene/x/x_parser.hpp"
+#include "scene/x/x_use.hpp"
 #include "scene/x/x_print.hpp"
 #include "scene/x/x_selftest.hpp"
 #include "text_util.hpp"
@@ -128,8 +129,11 @@ private:
 };
 
 void printEvalIssues(const v1::EvalReport& report, const std::string& path,
-                     const std::string& source) {
-    for (const v1::EvalIssue& issue : report.issues) {
+                     const std::string& source, const x::SourceBook* book = nullptr) {
+    // 库文件里出来的诊断：行号是合成行号，先翻回「库文件 X 第 N 行」+ use 位置（x_use.hpp）。
+    v1::EvalReport fixed = report;
+    if (book != nullptr) book->rewriteAll(fixed.issues);
+    for (const v1::EvalIssue& issue : fixed.issues) {
         const std::string message = (issue.fatal ? "错误：" : "提示：") + issue.message;
         std::printf("%s",
                     v1::formatDiagnostic(path, source, issue.line, issue.col, message).c_str());
@@ -407,10 +411,12 @@ int runCheckFixturesX(const Options& opt, const Theme& theme) {
 
 
 int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
-                const std::string& source, const std::string& displayPath) {
+                const std::string& source, const std::string& displayPath,
+                const x::SourceBook* book = nullptr) {
     std::string error;
     v1::LinkResult link;
     const bool linkOk = v1::linkScene(scene, link);
+    if (book != nullptr) book->rewriteAll(link.diags);
     std::printf("%s", v1::formatLinkReport(link, displayPath, &source).c_str());
     if (!linkOk) return 1;
     if (opt.link) return 0;
@@ -418,7 +424,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
     v1::PreparedScene prepared;
     v1::EvalReport prepareReport;
     v1::prepareScene(scene, prepared, prepareReport);
-    printEvalIssues(prepareReport, displayPath, source);
+    printEvalIssues(prepareReport, displayPath, source, book);
     if (prepareReport.fatalCount() > 0) return 1;
 
     const int width = std::max(1, static_cast<int>(std::lround(prepared.canvasW)));
@@ -442,7 +448,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
             DrawList ignored;
             const v1::HostStyle host = hostStyleFromTheme(theme);
             v1::evaluateFrame(prepared, host, &metrics, 0.0, 0, opt.fps, ignored, evalReport);
-            printEvalIssues(evalReport, displayPath, source);
+            printEvalIssues(evalReport, displayPath, source, book);
             fatal = evalReport.fatalCount();
         } else {
             std::printf("提示：没有文字度量（%s），跳过第 0 帧的文字诊断\n", metricError.c_str());
@@ -503,7 +509,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
                                    frame, opt.fps, list, report)) {
                 evalFailed = true;
             }
-            if (i == 0) printEvalIssues(report, displayPath, source);
+            if (i == 0) printEvalIssues(report, displayPath, source, book);
             list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, outW, outH));
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, outW, outH, theme,
                                tile, error, opt.software)) {
@@ -693,7 +699,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
                 evalFailed = true;
             }
             // 几千帧里的同一处错误只报一次（否则终端会被刷爆）
-            if (f == 0) printEvalIssues(report, displayPath, source);
+            if (f == 0) printEvalIssues(report, displayPath, source, book);
             list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, renderW, renderH));
 
             if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, renderW, renderH, theme,
@@ -744,7 +750,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
     v1::EvalReport report;
     const bool evalOk =
         v1::evaluateFrame(prepared, host, &metrics, t, frame, opt.fps, list, report, &stats);
-    printEvalIssues(report, displayPath, source);
+    printEvalIssues(report, displayPath, source, book);
 
     const std::string outPath = opt.out.empty() ? std::string("out.png") : opt.out;
     if (!pngOutputPath(outPath)) {
@@ -791,7 +797,7 @@ bool findXConstructLine(const std::string& source, int& line, int& col) {
                 return p + n == end || !(std::isalnum(static_cast<unsigned char>(source[p + n])) ||
                                          source[p + n] == '_');
             };
-            if (wordAt("let") || wordAt("fn") || wordAt("repeat")) {
+            if (wordAt("let") || wordAt("fn") || wordAt("repeat") || wordAt("use")) {
                 line = ln;
                 col = static_cast<int>(p - start) + 1;
                 return true;
@@ -842,8 +848,8 @@ int runV1File(const Options& opt, const Theme& theme) {
         int xCol = 0;
         if (findXConstructLine(source, xLine, xCol)) {
             std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, xLine, xCol,
-                                                   "错误：let / fn / repeat 只在 .xmfscene 里能用"
-                                                   "（把文件改名成 .xmfscene，或删掉这一行）")
+                                                   "错误：let / fn / repeat / use 只在 .xmfscene"
+                                                   " 里能用（把文件改名成 .xmfscene，或删掉这一行）")
                                   .c_str());
             return 1;
         }
@@ -860,8 +866,21 @@ int runV1File(const Options& opt, const Theme& theme) {
         return 1;
     }
 
+    // `use "…mfdecl"`：先把库文件的声明并进来（行号区间 + use 位置记在 book 里）。
+    x::SourceBook book;
+    std::vector<x::Diag> useDiags;
+    if (!x::loadUses(opt.sceneFile, parsed, book, useDiags)) {
+        for (const x::Diag& d : useDiags) {
+            std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, d.line, d.col,
+                                                   "use： " + d.message)
+                                  .c_str());
+        }
+        return 1;
+    }
+
     x::Result desugared;
     if (!x::desugar(parsed, desugared)) {
+        book.rewriteAll(desugared.diags);  // 库里的错误 → 「库文件 X 第 N 行」+ use 位置
         for (const x::Diag& d : desugared.diags) {
             std::printf("%s", v1::formatDiagnostic(opt.sceneFile, source, d.line, d.col,
                                                    "x： " + d.message)
@@ -878,7 +897,7 @@ int runV1File(const Options& opt, const Theme& theme) {
         std::printf("%s", v1::dumpScene(desugared.scene, opt.sceneFile).c_str());
         return 0;
     }
-    return runV1Parsed(opt, theme, std::move(desugared.scene), source, opt.sceneFile);
+    return runV1Parsed(opt, theme, std::move(desugared.scene), source, opt.sceneFile, &book);
 }
 
 int runV1(const Options& opt, const Theme& theme) {

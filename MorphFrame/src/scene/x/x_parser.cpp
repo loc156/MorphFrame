@@ -109,6 +109,7 @@ private:
     bool parseRepeat(StmtPtr& out);
     bool parseRepeatBody(Stmt& out);
     bool parseLet(StmtPtr& out, bool local);
+    bool parseUse(StmtPtr& out);
     bool parseFn(StmtPtr& out);
     bool parseTemplate(StmtPtr& out);
     bool parseTemplateBody(Stmt& out);
@@ -177,6 +178,7 @@ bool Parser::parseTopStmt(StmtPtr& out) {
         if (word == "repeat") return parseRepeat(out);
         if (word == "template") return parseTemplate(out);
         if (word == "inherit") return parseInherit(out, false);
+        if (word == "use") return parseUse(out);
     }
     return parseNode(out, false);
 }
@@ -187,7 +189,7 @@ bool Parser::parseNode(StmtPtr& out, bool insideRepeat, bool plainOnly) {
                                 v1::tokName(kind()));
     }
     if (text() == "let" || text() == "fn" || text() == "repeat" || text() == "template" ||
-        text() == "inherit") {
+        text() == "inherit" || text() == "use") {
         return fail(peek(), "这里要一个节点，实际是 x 语句 " + text());
     }
 
@@ -237,6 +239,9 @@ bool Parser::parseNodeBody(Stmt& node, bool insideRepeat, bool plainOnly) {
             if (word == "let") {
                 return fail(peek(),
                             "let 只能写在顶层，或 repeat 体的开头；普通节点块里不能写");
+            }
+            if (word == "use") {
+                return fail(peek(), "use 只能写在顶层（库文件也是顶层）");
             }
             if (word == "fn") {
                 return fail(peek(), "fn 只能写在顶层");
@@ -293,6 +298,24 @@ bool Parser::parseLet(StmtPtr& out, bool local) {
     }
     if (!macroEndsOnLine(at.line, at.col, "let")) return false;
 
+    out = std::move(stmt);
+    return true;
+}
+
+// `use "库文件"`：只写在顶层，一行一条。路径是字符串字面量（转义已由词法器解好），
+// 相对**当前文件**解析；真正加载 / 校验 / 合并都在 x_use.cpp。
+bool Parser::parseUse(StmtPtr& out) {
+    const v1::Token at = take();  // use
+    if (kind() != v1::Tok::String) {
+        return fail(peek(), "use 后面要跟库文件路径（写成 use \"std/code.mfdecl\"）");
+    }
+    const v1::Token pathTok = take();
+    auto stmt = std::make_unique<Stmt>();
+    stmt->kind = Stmt::Kind::Use;
+    stmt->path = pathTok.text;
+    stmt->line = at.line;
+    stmt->col = at.col;
+    if (!macroEndsOnLine(at.line, at.col, "use")) return false;
     out = std::move(stmt);
     return true;
 }

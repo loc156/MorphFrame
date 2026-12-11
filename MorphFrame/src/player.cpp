@@ -43,6 +43,7 @@
 #include "scene/v1/v1_scene.hpp"
 #include "scene/x/x_desugar.hpp"
 #include "scene/x/x_parser.hpp"
+#include "scene/x/x_use.hpp"
 #include "text_util.hpp"
 #include "theme.hpp"
 
@@ -147,6 +148,7 @@ bool loadScene(Player& p) {
     }
     // 先解析/链接到**临时**对象，成功才搬进来：读失败时画面要保持上一版能跑的。
     v1::Scene parsed;
+    x::SourceBook book;  // use 库文件的行号区间（诊断改写要用）
     if (endsWithNoCase(p.path, ".xmfscene")) {
         x::Scene xparsed;
         v1::ParseError perr;
@@ -155,8 +157,16 @@ bool loadScene(Player& p) {
                                                perr.message);
             return false;
         }
+        std::vector<x::Diag> useDiags;
+        if (!x::loadUses(p.path, xparsed, book, useDiags)) {
+            const x::Diag& first = useDiags.front();
+            p.loadError = v1::formatDiagnostic(p.path, p.v1Source, first.line, first.col,
+                                               "use：" + first.message);
+            return false;
+        }
         x::Result desugared;
         if (!x::desugar(xparsed, desugared)) {
+            book.rewriteAll(desugared.diags);
             const x::Diag* first = desugared.diags.empty() ? nullptr : &desugared.diags.front();
             p.loadError = first == nullptr
                               ? std::string("x 脱糖失败")
@@ -175,6 +185,7 @@ bool loadScene(Player& p) {
     }
     v1::LinkResult link;
     if (!v1::linkScene(parsed, link)) {
+        book.rewriteAll(link.diags);  // 库里的错误报在 use 行、消息里写真实位置
         p.loadError = v1::formatLinkReport(link, p.path, &p.v1Source);
         return false;
     }

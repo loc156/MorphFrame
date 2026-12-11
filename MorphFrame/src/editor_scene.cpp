@@ -38,6 +38,7 @@
 #include "scene/v1/v1_parser.hpp"
 #include "scene/x/x_desugar.hpp"
 #include "scene/x/x_parser.hpp"
+#include "scene/x/x_use.hpp"
 #include "text_util.hpp"
 #include "scene/v1/v1_surgery.hpp"
 #include "scene/v1/v1_table.hpp"
@@ -405,6 +406,7 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 
     v1::Scene scene;
     v1::LinkResult link;
+    x::SourceBook book;  // use 进来的库文件（行号区间 + use 位置，诊断改写要用）
     if (endsWithNoCase(path, ".xmfscene")) {
         x::Scene xscene;
         v1::ParseError parseError;
@@ -415,11 +417,20 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
             col = parseError.col;
             return false;
         }
+        std::vector<x::Diag> useDiags;
+        if (!x::loadUses(path, xscene, book, useDiags)) {
+            const x::Diag& d = useDiags.front();
+            error = v1::formatDiagnostic(path, text, d.line, d.col, "use：" + d.message);
+            line = d.line;
+            col = d.col;
+            return false;
+        }
         x::Result desugared;
         if (!x::desugar(xscene, desugared)) {
             if (desugared.diags.empty()) {
                 error = "x 脱糖失败";
             } else {
+                book.rewriteAll(desugared.diags);
                 const x::Diag& d = desugared.diags.front();
                 error = v1::formatDiagnostic(path, text, d.line, d.col, d.message);
                 line = d.line;
@@ -441,6 +452,7 @@ bool parseForEditor(const std::string& text, const std::string& path, v1::Scene&
 
     // 链接（§3：解析不依赖属性表，属性 / 类型 / 结构规则都在这一层）
     if (!v1::linkScene(scene, link)) {
+        book.rewriteAll(link.diags);  // 库里的错误报在 use 行、消息里写真实位置
         error = v1::formatLinkReport(link, path, &text);
         for (const v1::Diagnostic& d : link.diags) {
             if (d.severity != v1::Severity::Error) continue;
