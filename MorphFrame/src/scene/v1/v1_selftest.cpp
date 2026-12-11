@@ -1567,6 +1567,70 @@ void checkEvalSection() {
 }
 
 // ---------------------------------------------------------------------------
+// §B2·9：文字盒溢出（--check 的提示，渲染路径不报）
+// ---------------------------------------------------------------------------
+// 开关在 EvalReport::reportTextOverflow 上。这里用 FakeMetrics（每字节 0.6em），
+// 数字是确定的：10 个 ASCII 字 @10px = 宽 60，盒宽 40 就是溢出。
+void checkTextOverflow() {
+    const auto hasOverflowNote = [](const char* src, bool report) {
+        Scene scene;
+        ParseError perr;
+        if (!parseScene(src, scene, perr)) return false;
+        LinkResult link;
+        if (!linkScene(scene, link)) return false;
+        PreparedScene prepared;
+        EvalReport prepRep;
+        prepareScene(scene, prepared, prepRep);
+        DrawList list;
+        EvalReport rep;
+        rep.reportTextOverflow = report;
+        FakeMetrics metrics;
+        evaluateFrame(prepared, testHost(), &metrics, 0.0, 0, 60.0, list, rep);
+        for (const EvalIssue& issue : rep.issues) {
+            if (issue.message.find("文字盒溢出") != std::string::npos) return true;
+        }
+        return false;
+    };
+
+    std::printf("\n== 文字盒溢出（§B2·9：--check 报、渲染不报）==\n");
+    const char* narrow =
+        "text t {\n"
+        "  .text = \"ABCDEFGHIJ\"\n"
+        "  .type.fontSize = 10\n"
+        "  .place.size = (40, 20)\n"
+        "  .paint.color = fg\n"
+        "}\n";
+    ++gCases;
+    if (!hasOverflowNote(narrow, true)) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 盒宽 40 < 文字宽 60，却没报\n", "窄盒要报");
+    } else {
+        std::printf("  PASS %-22s 盒宽 40 < 文字宽 60 → 提示\n", "窄盒要报");
+    }
+    ++gCases;
+    if (hasOverflowNote(narrow, false)) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 渲染路径（开关关着）不该报\n", "渲染不报");
+    } else {
+        std::printf("  PASS %-22s 开关关着时一条都不报\n", "渲染不报");
+    }
+    const char* wide =
+        "text t {\n"
+        "  .text = \"AB\"\n"
+        "  .type.fontSize = 10\n"
+        "  .place.size = (60, 20)\n"
+        "  .paint.color = fg\n"
+        "}\n";
+    ++gCases;
+    if (hasOverflowNote(wide, true)) {
+        ++gFailures;
+        std::printf("  FAIL %-22s 文字宽 12 < 盒宽 60，不该报\n", "放得下不报");
+    } else {
+        std::printf("  PASS %-22s 文字宽 12 < 盒宽 60 → 不报\n", "放得下不报");
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 名字表（编辑器补全用）和语义层对账
 // ---------------------------------------------------------------------------
 // 补全**不能给出写下去会被拒的词**。类型词 / 属性路径 / 枚举词 / 颜色角色都是从语义层的
@@ -1982,6 +2046,7 @@ int runSelfTest() {
 
     checkEvalSection();
     checkSceneEvalSection();
+    checkTextOverflow();
 
     std::printf("\n== §5.1 分组规则审计 ==\n");
     checkGroupingAudit();

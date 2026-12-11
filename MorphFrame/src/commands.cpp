@@ -429,6 +429,24 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
     const int outH = opt.sizeGiven ? opt.height : height;
 
     if (opt.checkOnly) {
+        // §B2·9：--check 要报文字盒溢出，所以真的建一个渲染器当度量源 —— D2D / DWrite
+        // 是系统组件，不需要显卡也能建。建不出来就退回「不检查文字」，--check 本身照跑。
+        std::string metricError;
+        bool metricsOk = false;
+        Renderer& checker = sharedRenderer(metricError, metricsOk);
+        int fatal = 0;
+        if (metricsOk) {
+            V1Metrics metrics(checker);
+            v1::EvalReport evalReport;
+            evalReport.reportTextOverflow = true;
+            DrawList ignored;
+            const v1::HostStyle host = hostStyleFromTheme(theme);
+            v1::evaluateFrame(prepared, host, &metrics, 0.0, 0, opt.fps, ignored, evalReport);
+            printEvalIssues(evalReport, displayPath, source);
+            fatal = evalReport.fatalCount();
+        } else {
+            std::printf("提示：没有文字度量（%s），跳过第 0 帧的文字诊断\n", metricError.c_str());
+        }
         if (outW == width && outH == height) {
             std::printf("画布 %dx%d · 时长 %.2fs%s\n", width, height, prepared.duration,
                         prepared.usesBlur ? " · 含 blur（走设备上下文后端）" : "");
@@ -437,7 +455,7 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
                         prepared.duration,
                         prepared.usesBlur ? " · 含 blur（走设备上下文后端）" : "");
         }
-        return 0;
+        return fatal > 0 ? 1 : 0;
     }
 
     bool rendererOk = false;
@@ -737,10 +755,14 @@ int runV1Parsed(const Options& opt, const Theme& theme, v1::Scene scene,
     DcCanvas dcCanvas;
     PixelBuffer buffer;
     list.applyCamera(cameraForCanvas(prepared.canvasW, prepared.canvasH, outW * ssaa, outH * ssaa));
-    if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, outW * ssaa, outH * ssaa, theme,
-                       buffer, error, opt.software)) {
-        std::printf("%s\n", error.c_str());
-        return 1;
+    // --repeat：同一帧连渲 n 次、只写最后一张（量性能用）。以前这个开关只解析、从没用过。
+    const int repeats = std::max(1, opt.repeat);
+    for (int i = 0; i < repeats; ++i) {
+        if (!renderV1Frame(renderer, dcCanvas, prepared.usesBlur, list, outW * ssaa, outH * ssaa,
+                           theme, buffer, error, opt.software)) {
+            std::printf("%s\n", error.c_str());
+            return 1;
+        }
     }
     if (ssaa > 1) buffer = boxDownsample(buffer, ssaa);
     if (!writePng(toWide(outPath), buffer, error)) {

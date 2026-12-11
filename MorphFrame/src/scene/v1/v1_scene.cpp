@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -1018,11 +1019,13 @@ struct Item {
 
         double boxW = 0.0;
         double boxH = 0.0;
+        bool hasBox = false;  // 给了 place.size：内容超出就是「溢出」，由 --check 报（§B2·9）
         if (const Attr* s = n.findAttr("place.size")) {
             const Value v = attrValue(*s);
             if (v.isVector()) {
                 boxW = v.vec.x;
                 boxH = v.vec.y;
+                hasBox = true;
             } else {
                 rep_.add(s->line, s->col, true, "place.size 要向量");
             }
@@ -1043,6 +1046,26 @@ struct Item {
         }
         if (!(boxW > 0.0)) boxW = 0.0;
         if (!(boxH > 0.0)) boxH = 0.0;
+
+        // §B2·9：溢出按设计裁掉、渲染时不报；只有 --check 打开这个开关才给一条提示。
+        // 宽度走宿主度量（和出图同一条 DWrite 路径），所以这是「第 0 帧实测」，不是估算。
+        // `type.lines` 是**主动**只画前 N 行，纵向溢出是作者的选择，不再重复报。
+        if (rep_.reportTextOverflow && hasBox && metrics_ != nullptr && drawLines > 0) {
+            double widest = 0.0;
+            for (const std::string& line : lines) {
+                const double lw = metrics_->width(line, static_cast<float>(sizePx), family);
+                if (lw > widest) widest = lw;
+            }
+            const bool heightOver = (n.findAttr("type.lines") == nullptr) && contentH > boxH + 0.5;
+            if (widest > boxW + 0.5 || heightOver) {
+                char buf[256];
+                std::snprintf(buf, sizeof buf,
+                              "文字盒溢出（第 0 帧实测）：内容 宽 %.1f / 高 %.1f，盒 %.1f x %.1f，"
+                              "超出的部分按 §B2·9 裁掉",
+                              widest, contentH, boxW, boxH);
+                rep_.add(n.line, n.col, false, buf);
+            }
+        }
 
         // §B2·6/7：anchor 是归一化向量，(0,0)=盒左上、(1,1)=右下；它管**放置**，
         // 把盒摆到节点局部原点上，再由 place.pivot / place.at 决定支点与落点。

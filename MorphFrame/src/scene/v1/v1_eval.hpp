@@ -71,6 +71,10 @@ struct EvalContext {
 
 struct EvalReport {
     std::vector<EvalIssue> issues;
+    // 输入开关（不是输出）：为真时求值顺便报「文字盒溢出」提示（§B2·9）。
+    // 只有 --check 打开 —— 渲染时溢出按设计裁掉、不报；而且量宽要 TextMetrics，
+    // 渲染路径本来就不该多花这笔钱。
+    bool reportTextOverflow = false;
     // 当前节点/属性的来源注记（x 的 repeat / 模板展开）；m 里为空。
     // add() 会把它拼进 message，只影响诊断，不影响求值。
     std::string origin;

@@ -67,7 +67,7 @@ $exe = ".\MorphFrame.exe"
 | `--fps <n>` | 帧率，默认 60 |
 | `--ssaa <1-4>` | 超采样 |
 | `--theme paper\|deep\|misreg\|void` | 主题 |
-| `--check` | 解析 + 链接，不渲染 |
+| `--check` | 解析 + 链接 + 第 0 帧诊断（运行期错误 / 文字盒溢出，不出图） |
 | `--check-frames <n>` | 沿时间轴检查运行期错误 |
 | `--scrub-check <n>` | 抖动校验（纯函数底线） |
 | `--play` | 预览窗口 |
