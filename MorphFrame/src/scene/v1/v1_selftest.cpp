@@ -139,7 +139,9 @@ void checkGroupingAudit() {
 void checkRealScene() {
     // 真实样例场景：能解析、能链接、0 错误 0 未实现。
     // 跑自检时的工作目录不一定是项目根，找不到就跳过（不当作失败）。
-    const std::string path = "scenes\\v1\\hello.mfscene";
+    // 路径必须跟着场景目录走：场景搬到 scenes\ 之后这里还留着 scenes\v1\，结果这条
+    // 一直在 SKIP —— 自检数字少一个却没人发现。改名/搬目录时要连这里一起改。
+    const std::string path = "scenes\\hello.mfscene";
     std::string source;
     std::string err;
     if (!loadSceneSource(path, source, err)) {
