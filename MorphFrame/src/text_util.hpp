@@ -69,6 +69,17 @@ inline bool isScenePath(const std::string& s) {
     return endsWithNoCase(s, ".mfscene") || endsWithNoCase(s, ".xmfscene");
 }
 
+// 扩展名**看着像**场景、但不是（例如把 `mfscene` 写成 `mfsence`）。
+// 存在的意义只有一条：别让人把"把 mfscene 拼错"读成"这个软件不认识我的文件"。
+// 只认 `.mfs…` / `.xmfs…` 开头，`notes.txt`、`a.mfscene` 都不算。
+inline bool looksLikeTypoedScene(const std::string& s) {
+    const std::size_t dot = s.find_last_of('.');
+    if (dot == std::string::npos) return false;
+    const std::string ext = lowerAscii(s.substr(dot));
+    if (ext == ".mfscene" || ext == ".xmfscene") return false;
+    return ext.rfind(".mfs", 0) == 0 || ext.rfind(".xmfs", 0) == 0;
+}
+
 // 按空白切分，支持双引号包住的参数：-o "my file.png"
 inline std::vector<std::string> splitCommandLine(const std::string& line) {
     std::vector<std::string> out;

@@ -115,8 +115,19 @@ int dispatchLine(const std::vector<std::string>& tokens) {
             args.erase(args.begin());
         } else if (head != "help" && head != "?" && head != "version" &&
                    !isScenePath(args[0])) {
-            std::printf("不认识的命令：%s（一行写的是 MorphFrame.exe 后面那串参数，help 看用法）\n",
-                        tokens[0].c_str());
+            // 后缀拼错（`a.mfsence`）和"乱敲一个词"不是一回事：前者要给一条能自查的提示，
+            // 否则用户只会读成"这软件不认识我的文件"。
+            if (looksLikeTypoedScene(tokens[0])) {
+                std::printf(
+                    "不认识的命令：%s\n"
+                    "  这像是个场景文件，但后缀不是 .mfscene / .xmfscene（是不是拼错了？）\n"
+                    "  （一行写的是 MorphFrame.exe 后面那串参数，help 看用法）\n",
+                    tokens[0].c_str());
+            } else {
+                std::printf(
+                    "不认识的命令：%s（一行写的是 MorphFrame.exe 后面那串参数，help 看用法）\n",
+                    tokens[0].c_str());
+            }
             return 2;
         }
     }
@@ -623,6 +634,15 @@ int run(const std::vector<std::string>& args) {
         return execute(opt);
     }
 
+    // 后缀像场景却拼错了（`.mfsence`）：**不要**当命令脚本执行 —— 那会得到一串
+    // "不认识的命令：global"，比直接说"后缀拼错了"难懂得多。
+    if (!rest[0].empty() && rest[0][0] != '-' && looksLikeTypoedScene(rest[0])) {
+        std::printf("打不开「%s」：场景文件的后缀是 .mfscene / .xmfscene（这个后缀看着像拼错了）。\n"
+                    "要逐行执行命令请用 .txt 命令脚本。\n",
+                    rest[0].c_str());
+        return 2;
+    }
+
     // 拖拽：第一个参数是已存在的文件 → 当命令脚本执行
     if (!rest[0].empty() && rest[0][0] != '-' && isExistingFile(rest[0])) {
         return runScriptFile(rest[0]);
@@ -820,6 +840,15 @@ int runCliSelfTest() {
     check("没有扩展名仍按 PNG 写（老行为）", pngOutputPath("shot"));
     check("目录里的点不算扩展名：shots.v2/a", pngOutputPath("shots.v2/a"));
     check("a. 末尾的点不算扩展名", pngOutputPath("a."));
+
+    // ---- 场景后缀拼错：拖拽 / 交互模式都要给一条能自查的提示 ----
+    check("a.mfsence 认成「后缀像拼错的场景」", looksLikeTypoedScene("a.mfsence"));
+    check("a.xmfscen 也认", looksLikeTypoedScene("a.xmfscen"));
+    check("a.MFSENCE 大小写不敏感", looksLikeTypoedScene("a.MFSENCE"));
+    check("a.mfscene 不算（正常场景）", !looksLikeTypoedScene("a.mfscene"));
+    check("a.xmfscene 不算", !looksLikeTypoedScene("a.xmfscene"));
+    check("notes.txt 不算", !looksLikeTypoedScene("notes.txt"));
+    check("没有后缀不算", !looksLikeTypoedScene("scene"));
 
     std::printf("\n%s：%d 个检查，%d 个失败\n", failures == 0 ? "PASS" : "FAIL", checks,
                 failures);

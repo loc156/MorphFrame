@@ -882,18 +882,21 @@ inherit codeBlock demo ("if (c == 0) {\n  return 1;\n}") { .place.at = (40, 40) 
 
 `--check` 覆盖前两层 + 第 0 帧求值；`--check-frames N` 再沿时间轴扫求值期错误。
 
-### 14.4 十个最常见的坑
+### 14.4 十一个最常见的坑
 
-1. `rect` 默认以 `at` 为中心（`pivot` 默认在盒心），不是左上角。
-2. 单键帧表 `{ @6 on; }` 是错的——直接写常量。
-3. 文字没有默认色，`text` / `math` 必须给 `paint.color`。
-4. `math` 必须给 `formula`。
-5. `path` 的 `points` 与 `count + point` 互斥，两个都不给也报错。
-6. `line` 只有纯色墨：没有渐变、没有 `color2`。
-7. `repeat` 的节点名必须含 `$i`；`repeat` 不能嵌套。
-8. `template` 里的子节点必须命名；`inherit` 覆盖不能新增子节点。
-9. 库文件（`.mfdecl`）只能写声明；路径相对当前文件。
-10. `--size` 是**输出分辨率**，场景布局仍由 `global.canvas` 决定；改了它画面是等比缩放，
+1. **后缀必须是 `.mfscene` / `.xmfscene`**。写成 `.mfsence` 这种不会"尽量打开"：
+   交互模式报"不认识的命令"，拖到 exe 上会被当成命令脚本——现在这两种情况都会提示
+   "后缀看着像拼错了"。
+2. `rect` 默认以 `at` 为中心（`pivot` 默认在盒心），不是左上角。
+3. 单键帧表 `{ @6 on; }` 是错的——直接写常量。
+4. 文字没有默认色，`text` / `math` 必须给 `paint.color`。
+5. `math` 必须给 `formula`。
+6. `path` 的 `points` 与 `count + point` 互斥，两个都不给也报错。
+7. `line` 只有纯色墨：没有渐变、没有 `color2`。
+8. `repeat` 的节点名必须含 `$i`；`repeat` 不能嵌套。
+9. `template` 里的子节点必须命名；`inherit` 覆盖不能新增子节点。
+10. 库文件（`.mfdecl`）只能写声明；路径相对当前文件。
+11. `--size` 是**输出分辨率**，场景布局仍由 `global.canvas` 决定；改了它画面是等比缩放，
     不是重排。
 
 ### 14.5 接着去哪
