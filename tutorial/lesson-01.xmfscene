@@ -1,0 +1,74 @@
+# ===========================================================================
+# lesson-01.xmfscene —— 教程动画样片：第 1 课「一个矩形，三种动画」
+# ===========================================================================
+#
+# 左边是这一节的场景源码（用 library\code.mfdecl 的 codeBlock 模板），
+# 右边是同一时刻的画面：盒子先站着、再移动、最后转一点角度并淡下去。
+#
+# 跑：
+#   MorphFrame.exe tutorial\lesson-01.xmfscene --check
+#   MorphFrame.exe tutorial\lesson-01.xmfscene --still 7 -o tutorial\lesson-01.png
+#   MorphFrame.exe tutorial\lesson-01.xmfscene --fps 30 -o tutorial\lesson-01.mp4
+# ===========================================================================
+
+use "../library/code.mfdecl"
+
+global {
+  .canvas = (1280, 720)
+  .duration = 10
+}
+
+# ---- 标题 ----
+text title {
+  .text = "第 1 课：一个矩形，三种动画"
+  .place.at = (60, 36)
+  .type.fontSize = 40
+  .paint.color = fg
+}
+
+text subtitle {
+  .text = "左边是源码，右边是同一时刻的画面"
+  .place.at = (60, 92)
+  .type.fontSize = 20
+  .paint.color = fgDim
+}
+
+# ---- 左侧：本课源码（字符串参数 + 宽高）----
+inherit codeBlock snippet ("rect box {\n  .place.at = { @3 (760, 220); @5 (900, 380); }\n  .place.size = (240, 120)\n  .paint.color = accent\n  .place.rot = { @6 0; @8 0.35 easeOut; }\n  .stack.alpha = { @8 1; @9 0.55; }\n}", 560, 300) {
+  .place.at = (60, 170)
+}
+
+# ---- 右侧：被讲的盒子（和卡片里的代码逐行对应）----
+rect box {
+  .place.at = { @3 (760, 220); @5 (900, 380); }
+  .place.size = (240, 120)
+  .place.pivot = (120, 60)
+  .paint.color = accent
+  .place.rot = { @6 0; @8 0.35 easeOut; }
+  .stack.alpha = { @8 1; @9 0.55; }
+}
+
+# ---- 三句旁白：按时间切换（枚举帧表是阶跃的）----
+text note1 {
+  .text = "① 一个盒子：位置、尺寸、颜色"
+  .place.at = (620, 560)
+  .type.fontSize = 22
+  .paint.color = fgDim
+  .stack.visible = { @0 on; @3 off; }
+}
+
+text note2 {
+  .text = "② 帧表：让它从 A 走到 B"
+  .place.at = (620, 560)
+  .type.fontSize = 22
+  .paint.color = fgDim
+  .stack.visible = { @3 on; @6 off; }
+}
+
+text note3 {
+  .text = "③ 再叠一层：旋转 + 透明度"
+  .place.at = (620, 560)
+  .type.fontSize = 22
+  .paint.color = fgDim
+  .stack.visible = { @0 off; @6 on; }
+}
