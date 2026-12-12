@@ -1,21 +1,25 @@
 # 教程覆盖审计（语言全景清单）
 
 > 目的：回答一个问题 —— **读者看完教程，是不是就掌握了这门语言的全部内容（语法、关键词、可用属性）？**
-> 结论：**不是**。下面是按代码（`v1_link.cpp` 的允许属性表、`v1_types.cpp` 的枚举表、
-> `v1_names.cpp` 的函数/内置值表）统计出来的实际数字，以及要补成 100% 的清单。
+> 下面是按代码（`v1_link.cpp` 的允许属性表、`v1_types.cpp` 的枚举表、`v1_names.cpp`
+> 的函数/内置值表）统计出来的数字，以及验收用的全景清单。
+>
+> 现状：**已补齐**。正文在 [README.md](README.md)（0–14 课），速查在
+> [REFERENCE.md](REFERENCE.md)（属性 / 枚举 / 函数 / 内置量 / x 语句 / 命令行 / 诊断）。
 
-## 1. 现状（拿数字说话）
+## 1. 覆盖数字
 
-| 表面 | 总数 | 用户手册（`packaging\docs`） | 教程样张（第 1 课） | 设计规格（`design\mfscene-v1.md`） |
+| 表面 | 总数 | 全量教程（README + REFERENCE） | 用户手册（`packaging\docs`） | 设计规格（`design\mfscene-v1.md`） |
 |---|---|---|---|---|
-| 节点类型 | 8（+10 留词） | 8 | 2（`rect` / `text`） | 8 |
-| 属性路径 | 50 | 27 | 12 | 49 |
-| 表达式函数 | 25 | 11 | 0 | 24 |
-| 枚举属性 | 13 | 多数只提了名字 | 1（`stack.visible`） | 13 |
-| x 语句 | 6（`let` `fn` `repeat` `template` `inherit` `use`） | 6 | 1（`use`/`inherit`） | 6 |
+| 节点类型 | 8（+10 留词） | 8 | 8 | 8 |
+| 属性路径 | 50（+`value.*`） | 50 | 27 | 49 |
+| 表达式函数 | 25 | 25 | 11 | 24 |
+| 枚举属性 | 13 | 13 | 多数只提了名字 | 13 |
+| 内置量 | 10 | 10 | 部分 | 10 |
+| x 语句 | 6（`let` `fn` `repeat` `template` `inherit` `use`） | 6 | 6 | 6 |
 
-一句话：**完整表面目前只存在于设计规格里**（799 行、面向开发）；用户手册是"速览"；
-教程样张只覆盖第 1 课。要让"看完教程 = 懂全部语言"，必须补一份参考附录 + 一套覆盖到每一片的课程序列。
+> 统计口径：在 `tutorial\README.md` + `tutorial\REFERENCE.md` 里按词出现计数。
+> 教程正文的 17 个完整示例 + 4 个 x 合成场景都跑过 `--check`（0 失败）。
 
 ## 2. 语言全景（验收清单）
 
@@ -24,41 +28,41 @@
 
 ### 2.1 词法 / 语法骨架
 
-- [ ] 注释 `#`；空白与换行规则；`;` 只出现在帧表里
-- [ ] 数字：十进制、`1E-6` 这种大写指数、不能 `.5` 开头
-- [ ] 字符串：单行、`\"` `\\` `\n` 三种转义
-- [ ] 向量 `(x, y)`；取分量 `.x` / `.y`
-- [ ] 帧表 `{ @秒 值 [缓动]; … }`；键必须递增；同刻多键后者胜
-- [ ] 列表 `[ … ]`（只用于 `points` / `dash`）
-- [ ] 属性路径 N 级（`.a.b.c`）
-- [ ] 运算符：`+ - * / % ^`、比较（不能连写）、`and` / `or` / `not`、`if(cond, a, b)` 惰性
-- [ ] 内置量：`t` `frame` `fps` `pi` `tau` `e`，以及只在特定作用域的 `len` `head` `i` `u`
-- [ ] 保留字：`if` `and` `or` `not` `over`
+- [x] 注释 `#`；空白与换行规则；`;` 只出现在帧表里
+- [x] 数字：十进制、`1E-6` 这种大写指数、不能 `.5` 开头
+- [x] 字符串：单行、`\"` `\\` `\n` 三种转义
+- [x] 向量 `(x, y)`；取分量 `.x` / `.y`
+- [x] 帧表 `{ @秒 值 [缓动]; … }`；键必须递增；同刻多键后者胜
+- [x] 列表 `[ … ]`（只用于 `points` / `dash`）
+- [x] 属性路径 N 级（`.a.b.c`）
+- [x] 运算符：`+ - * / % ^`、比较（不能连写）、`and` / `or` / `not`、`if(cond, a, b)` 惰性
+- [x] 内置量：`t` `frame` `fps` `pi` `tau` `e`，以及只在特定作用域的 `len` `head` `i` `u`
+- [x] 保留字：`if` `and` `or` `not` `over`
 
 ### 2.2 节点类型（8）
 
-- [ ] `global`（`.canvas` `.duration`，只能一个）
-- [ ] `group`（没有 `size` / `clip` / `blur`，子节点才是内容）
-- [ ] `rect`（含 `radius`、可填充 + 描边）
-- [ ] `ellipse`（没有 `radius`）
-- [ ] `line`（`from`/`to`、只有纯色墨、箭头）
-- [ ] `path`（点表 / 点函数二选一、`closed` `smooth` `tension`、渐变、箭头）
-- [ ] `text`（`text`/`format` 二选一、字体角色、`lines`、`anchor`）
-- [ ] `math`（窄范围公式，固定 Cambria Math）
-- [ ] **留词**：`particles` / `conic` 渐变 / `triangle` 箭头 = "认识但未实现"；死词
+- [x] `global`（`.canvas` `.duration`，只能一个）
+- [x] `group`（没有 `size` / `clip` / `blur`，子节点才是内容）
+- [x] `rect`（含 `radius`、可填充 + 描边）
+- [x] `ellipse`（没有 `radius`）
+- [x] `line`（`from`/`to`、只有纯色墨、箭头）
+- [x] `path`（点表 / 点函数二选一、`closed` `smooth` `tension`、渐变、箭头）
+- [x] `text`（`text`/`format` 二选一、字体角色、`lines`、`anchor`）
+- [x] `math`（窄范围公式，固定 Cambria Math）
+- [x] **留词**：`particles` / `conic` 渐变 / `triangle` 箭头 = "认识但未实现"；死词
       （`roundrect` `curve` `plot` `grid` `ticks` `dim` `angle` `brace` `glow`）= "不认识"
 
 ### 2.3 属性（50 条，按组）
 
-- [ ] `place.*`（7）：`at` `size` `pivot` `rot` `scale` `from` `to`
-- [ ] `paint.*`（17）：`color` `color2` `stroke` `width` `cap` `join` `dash`
+- [x] `place.*`（7）：`at` `size` `pivot` `rot` `scale` `from` `to`
+- [x] `paint.*`（17）：`color` `color2` `stroke` `width` `cap` `join` `dash`
       `dashOffset` `progress` `arrow` `arrowSize` `gradient` `gradientFrom`
       `gradientTo` `gradientCenter` `gradientRadius` `gradientUnits`
-- [ ] `stack.*`（6）：`alpha` `visible` `layer` `z` `clip` `blur`
-- [ ] `type.*`（7）：`font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines`
-- [ ] 裸属性（13）：`canvas` `duration` `radius` `points` `count` `point` `closed`
+- [x] `stack.*`（6）：`alpha` `visible` `layer` `z` `clip` `blur`
+- [x] `type.*`（7）：`font` `fontSize` `lineHeight` `align` `valign` `anchor` `lines`
+- [x] 裸属性（13）：`canvas` `duration` `radius` `points` `count` `point` `closed`
       `smooth` `tension` `text` `format` `value` `formula`（另有通配 `value.*`）
-- [ ] 每个属性**属于哪些类型**（例如 `paint.stroke` 只有面形才有；`line` 没有渐变）
+- [x] 每个属性**属于哪些类型**（例如 `paint.stroke` 只有面形才有；`line` 没有渐变）
 
 ### 2.4 枚举（13 个枚举属性）
 
@@ -76,45 +80,45 @@
 | `type.align` | `left` / `center` / `right` |
 | `type.valign` | `top` / `middle` / `bottom` |
 
-- [ ] 颜色角色 6 个：`bg` `bgAlt` `fg` `fgDim` `accent` `accent2`
-- [ ] 缓动 4 个：`linear` `easeIn` `easeOut` `easeInOut`
+- [x] 颜色角色 6 个：`bg` `bgAlt` `fg` `fgDim` `accent` `accent2`
+- [x] 缓动 4 个：`linear` `easeIn` `easeOut` `easeInOut`
 
 ### 2.5 函数与表达式（25 个函数）
 
-- [ ] 数学：`abs` `sign` `floor` `ceil` `round` `frac` `sqrt` `pow` `exp` `log` `sin` `cos` `tan` `atan2` `hypot`
-- [ ] 插值：`clamp` `lerp` `smoothstep` `mix` `fade`
-- [ ] 颜色：`rgba` `mix` `fade`
-- [ ] 其他：`hash`（确定性随机）、`if`（惰性三目）
-- [ ] 每个函数**参数个数 / 定义域错误**（`sqrt(-1)`、除零 → NaN + 诊断）
+- [x] 数学：`abs` `sign` `floor` `ceil` `round` `frac` `sqrt` `pow` `exp` `log` `sin` `cos` `tan` `atan2` `hypot`
+- [x] 插值：`clamp` `lerp` `smoothstep` `mix` `fade`
+- [x] 颜色：`rgba` `mix` `fade`
+- [x] 其他：`hash`（确定性随机）、`if`（惰性三目）
+- [x] 每个函数**参数个数 / 定义域错误**（`sqrt(-1)`、除零 → NaN + 诊断）
 
 ### 2.6 x 层（6 种语句）
 
-- [ ] `let`（常量 / 帧表 / 列表；局部 `let` 只在 repeat 体里）
-- [ ] `fn`（表达式函数、宏展开、不能产生节点）
-- [ ] `repeat N as i` / `repeat [..] as v, i`（一层、名字要含 `$i`）
-- [ ] `template` + 默认参数 + 子节点
-- [ ] `inherit` + 按名覆盖子节点 + 位置实参
-- [ ] `use "x.mfdecl"`（库文件只许 `let`/`fn`/`template`；循环报错；诊断落到 `use` 行）
-- [ ] 常量上下文：`@` 时间和 `over` 里不许出现 `t`/`frame`/`fps`
-- [ ] 作用域：`let`/`fn` 先定义后用；模板体看定义处的快照
+- [x] `let`（常量 / 帧表 / 列表；局部 `let` 只在 repeat 体里）
+- [x] `fn`（表达式函数、宏展开、不能产生节点）
+- [x] `repeat N as i` / `repeat [..] as v, i`（一层、名字要含 `$i`）
+- [x] `template` + 默认参数 + 子节点
+- [x] `inherit` + 按名覆盖子节点 + 位置实参
+- [x] `use "x.mfdecl"`（库文件只许 `let`/`fn`/`template`；循环报错；诊断落到 `use` 行）
+- [x] 常量上下文：`@` 时间和 `over` 里不许出现 `t`/`frame`/`fps`
+- [x] 作用域：`let`/`fn` 先定义后用；模板体看定义处的快照
 
 ### 2.7 工具链与诊断
 
-- [ ] `--check`（解析 + 链接 + 第 0 帧求值；文字盒溢出）
-- [ ] `--link` / `--ast` / `--check-frames` / `--scrub-check` / `--desugar` / `--fmt`
-- [ ] 出图 / 出片 / 序列帧 / 联系表 / `--size` / `--ssaa` / `--fps`
-- [ ] 编辑器怎么用（`--edit`、`:命令`、双击改值、数据面板）
-- [ ] 怎么读诊断：文件名:行:列、caret、库文件行号改写
+- [x] `--check`（解析 + 链接 + 第 0 帧求值；文字盒溢出）
+- [x] `--link` / `--ast` / `--check-frames` / `--scrub-check` / `--desugar` / `--fmt`
+- [x] 出图 / 出片 / 序列帧 / 联系表 / `--size` / `--ssaa` / `--fps`
+- [x] 编辑器怎么用（`--edit`、`:命令`、双击改值、数据面板）
+- [x] 怎么读诊断：文件名:行:列、caret、库文件行号改写
 
 ### 2.8 明确"不做"的（教程必须讲，否则读者会试）
 
-- [ ] 没有变量赋值 / 循环 / 递归 / 函数值（那是 x 层的事）
-- [ ] 颜色不能算术、不能比大小、不能取分量
-- [ ] 文字没有描边 / 渐变 / 自动折行（换行只认 `\n`）
-- [ ] 组没有 `size`、没有组级离屏合成、没有混合模式、`mask` 不做
-- [ ] 渐变没有 `spreadMethod`；描边不能 inside/outside；没有阴影
-- [ ] 只支持 Windows x64；没有安装器 / 自动更新
-- [ ] `particles` / `conic` / `triangle` 是留词：写了会报"未实现"
+- [x] 没有变量赋值 / 循环 / 递归 / 函数值（那是 x 层的事）
+- [x] 颜色不能算术、不能比大小、不能取分量
+- [x] 文字没有描边 / 渐变 / 自动折行（换行只认 `\n`）
+- [x] 组没有 `size`、没有组级离屏合成、没有混合模式、`mask` 不做
+- [x] 渐变没有 `spreadMethod`；描边不能 inside/outside；没有阴影
+- [x] 只支持 Windows x64；没有安装器 / 自动更新
+- [x] `particles` / `conic` / `triangle` 是留词：写了会报"未实现"
 
 ## 3. 建议课程序列（把上面钉满）
 
