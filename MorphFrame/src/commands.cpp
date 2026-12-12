@@ -1020,8 +1020,10 @@ int execute(const Options& opt) {
     if (editorMode) {
         EditorOptions eop;
         eop.sceneFile = opt.sceneFile;
-        // 编辑器不写 --theme 时用自己的默认（paper 纸面底）：它是工具窗口，不是成片。
-        eop.theme = opt.themeGiven ? opt.theme : "paper";
+        // 编辑器和出图 / 播放器用**同一个**主题：预览里看到的颜色就是导出时的颜色
+        // （以前编辑器默认 paper、出图默认 deep，同一个场景在编辑器里是深红、导出是橙，
+        //   看上去像 bug）。想要浅色工具窗口就显式 --theme paper —— 那也意味着导出用 paper。
+        eop.theme = opt.theme;
         eop.fps = opt.fps;
         eop.width = std::min(std::max(opt.width, 900), 1600);
         eop.height = std::min(std::max(opt.height, 560), 900);

@@ -49,10 +49,7 @@ struct Options {
     std::string out;  // 空 = 按模式取默认
 
     // 外观
-    std::string theme = "deep";  // 见 theme.cpp 的三套预设
-    // 命令行上到底写没写 --theme。编辑器没写时用自己的默认（paper 纸面底），
-    // 和「导出一帧」的默认（deep 深场）是两回事 —— 那两个默认值都是对的。
-    bool themeGiven = false;
+    std::string theme = "deep";  // 见 theme.cpp 的几套预设；编辑器 / 播放器 / 出图共用这一个值
 
     // 脚本场景：非空时忽略 --scene，改成「场景文件 → DrawList」这条路。
     std::string sceneFile;   // --scene-file <路径>

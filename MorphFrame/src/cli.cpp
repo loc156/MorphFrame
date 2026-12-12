@@ -474,7 +474,6 @@ bool parseArgs(const std::vector<std::string>& args, Options& opt, std::string& 
         } else if (a == "--theme") {
             if (!needValue(i, args, "--theme", error)) return false;
             opt.theme = args[++i];
-            opt.themeGiven = true;
         } else if (a == "--grain") {
             if (!needValue(i, args, "--grain", error)) return false;
             double value = 0.0;

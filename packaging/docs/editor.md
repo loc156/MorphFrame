@@ -42,7 +42,10 @@ MorphFrame.exe scene.xmfscene --edit
 | `:reset` | 尺寸 / 比例 / 折叠回默认 |
 | `:rects` | 把当前布局几何打进控制台 |
 | `:zoom <数值>` 或 `:zoom +0.1` / `:zoom -0.1` | 界面缩放（0.6–3.5） |
-| `:theme <名>` / `:theme next` | 主题：`deep` / `paper` / `misreg` / `void` |
+| `:theme <名>` / `:theme next` | 主题：`deep` / `paper` / `misreg` / `void`（界面和预览一起换） |
+
+> 编辑器与出图、播放器用**同一个**主题：不写 `--theme` 时都是 `deep`，所以预览里看到的
+> 颜色就是导出的颜色。想要浅色工具窗口就 `--edit --theme paper`（这时导出也是 paper）。
 
 ## 检查与导出
 
